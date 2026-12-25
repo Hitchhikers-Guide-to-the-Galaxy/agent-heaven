@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stand-in for curl used by tests/router.sh. Records the call and never
+# connects to anything.
+echo "curl $*" >>"$GH_LOG"
+[ "${FAKE_CURL:-ok}" = "fail" ] && exit 22
+exit 0

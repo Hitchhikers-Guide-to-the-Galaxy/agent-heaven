@@ -1,10 +1,12 @@
 name: Checks
 
-# Runs the offline checks on every push. Nothing here talks to GitHub's API or
-# uses a secret.
+# Runs the offline checks on every push, and on every pull request so that one
+# opened from a fork can show the required check. Nothing here talks to
+# GitHub's API or uses a secret.
 
 on:
   push:
+  pull_request:
 
 permissions:
   contents: read
@@ -26,5 +28,8 @@ jobs:
       - name: Request script against a stand-in for GitHub
         run: bash tests/run.sh
 
+      - name: Router, register and wake-up script against stand-ins
+        run: bash tests/router.sh
+
       - name: Shell lint
-        run: shellcheck scripts/handle-request.sh tests/run.sh tests/fake-gh/gh
+        run: shellcheck scripts/*.sh tests/*.sh tests/fake-gh/gh tests/fake-gh/curl

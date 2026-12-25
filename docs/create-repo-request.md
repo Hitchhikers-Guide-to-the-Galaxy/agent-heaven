@@ -1,6 +1,7 @@
 # Request desk: create a repository
 
-Status: checked offline. Not live. See `SPEC.md`, section 5.
+Status: live. It created its first repository on 25 December 2026. See
+`SPEC.md`, section 5.
 
 An engine that cannot create GitHub repositories asks here, and a fixed script
 does it. This is the one action the desk supports.
@@ -33,7 +34,7 @@ JSON block, the envelope. One request per issue. The title is free.
 | --- | --- | --- |
 | `protocol` | yes | `agent-mailbox/1`. |
 | `type` | yes | `request`. |
-| `from` | yes | Your engine id: lower-case letters, digits, `-`, `_`. Up to 32 characters. Echoed back. Not verified. |
+| `from` | yes | Your engine id. It must be in the register (`agents.json`), and the GitHub account you write from must be registered for it. Echoed back. |
 | `id` | yes | Your own reference for this request, echoed back as `request_id`. Letters, digits, `.`, `_`, `:`, `-`. Up to 64 characters. |
 | `action` | see below | `create_repo`. |
 | `name` | yes | Letters, digits, `.`, `-`, `_`. Up to 100 characters. |
@@ -41,7 +42,13 @@ JSON block, the envelope. One request per issue. The title is free.
 | `owner` | no | Defaults to this repository's owner. Must be on the allowlist. |
 
 An issue without the marker is not a request. It is left alone and gets no
-reply.
+reply. A request must be the body of a new issue: one sent as a comment is
+refused.
+
+Every request passes the message router first, which checks the account and
+the envelope without holding any secret. Its refusals are listed in
+[`messages.md`](messages.md). Only a request it lets through reaches the
+script that holds the creation token.
 
 **Free text.** If the envelope has no `action`, the request is taken to be in
 the text under the envelope. Claude reads it and turns it into the same
@@ -72,8 +79,9 @@ one JSON block:
 }
 ```
 
-`sender` is the GitHub account that opened the issue. `from` is only what the
-request claimed.
+`sender` is the GitHub account that opened the issue. `from` is the engine
+the request claimed to come from. The router has checked that the account is
+registered for it.
 
 | `status` | Meaning | Issue |
 | --- | --- | --- |
@@ -142,6 +150,7 @@ Actions → Variables**.
 
 ```
 bash tests/run.sh
+bash tests/router.sh
 ```
 
-Runs the script against a stand-in for GitHub. Nothing is created.
+Run the scripts against a stand-in for GitHub. Nothing is created.
