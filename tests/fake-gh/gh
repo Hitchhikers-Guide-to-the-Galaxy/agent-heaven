@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Stand-in for the gh CLI used by tests/run.sh and tests/router.sh. Records each call and returns
+# Stand-in for the gh CLI used by the scripts in tests/. Records each call and returns
 # canned answers. It never talks to GitHub.
 echo "[$GH_TOKEN] gh $*" >>"$GH_LOG"
 # answer VALUE DEFAULT: print a canned answer, or fail when it is "fail".
+# "@file" prints that file, for answers too long for an environment variable.
 answer() {
   [ "$1" = "fail" ] && exit 1
-  echo "${1:-$2}"
+  if [[ "$1" == @* ]]; then cat "${1#@}"; else echo "${1:-$2}"; fi
 }
 case "$*" in
   # --- calls made by scripts/route-message.sh ---
@@ -14,6 +15,10 @@ case "$*" in
   *"/comments?per_page=100&page=1") answer "${FAKE_THREAD:-}" '[]' ;;
   *"/comments?per_page=100&page="*) echo '[]' ;;
   "api repos/"*"/issues/7") answer "${FAKE_ISSUE:-}" '{"state":"open","labels":[]}' ;;
+  "api repos/"*"/issues/7/comments -f body="*)
+    [ "${FAKE_POST:-ok}" = "fail" ] && exit 1
+    echo '{"html_url":"https://example.test/comment/1"}'
+    ;;
   *"-X POST repos/"*"/issues/7/labels"*)
     case "${FAKE_LABELS:-ok}" in
       fail) exit 1 ;;
