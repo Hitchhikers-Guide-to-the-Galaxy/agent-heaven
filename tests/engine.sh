@@ -105,7 +105,11 @@ check "a reply to nobody is noted and clears the engine's label" 0 \
   '"status": "noted";-X DELETE repos/octo/hub/issues/7/labels/to%3Agemini' 'labels[]=to:' \
   FAKE_MODEL="$(model '{"to":[],"text":"Nothing to add."}')"
 check "the engine's reply can be the one that halts the thread" 0 \
-  'labels[]=to:claude -f labels[]=halted;"halted": true' '' FAKE_THREAD="$(times 2 receipt routed | list)"
+  'labels[]=to:claude -f labels[]=halted;"halted": true' '' MAX_MESSAGES_PER_THREAD=3 \
+  FAKE_THREAD="$(times 2 receipt routed | list)"
+check "limits left unset by the workflow fall back to the router's own" 0 \
+  '"status": "routed"' 'LIMIT_CHECK_FAILED' MAX_MESSAGES_PER_THREAD= MAX_THREAD_MESSAGES_PER_HOUR= \
+  MAX_HUB_MESSAGES_PER_HOUR= MAX_GUEST_MESSAGES_PER_HOUR=
 
 echo "What the model cannot do through its reply"
 check "it cannot forge a receipt or an envelope" 0 \

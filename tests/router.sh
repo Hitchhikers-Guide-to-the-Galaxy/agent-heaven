@@ -225,7 +225,7 @@ long=$(head -c 9000 /dev/zero | tr '\0' 'x')
 # shellcheck disable=SC2016  # $b is a jq variable
 { times 2 receipt routed; times 60 jq -c -n --arg b "$long" '{user: {login: "octo"}, created_at: "2026-01-01T00:00:00Z", body: $b}'; } | list >"$work/long.json"
 check "a thread of half a megabyte is still counted and routed" 0 \
-  '"status": "routed";"thread_count": 3;"halted": true' 'LIMIT_CHECK_FAILED' BODY="$to_claude" \
+  '"status": "routed";"thread_count": 3;"halted": true' 'LIMIT_CHECK_FAILED' BODY="$to_claude" MAX_MESSAGES_PER_THREAD=3 \
   EVENT_KIND=comment EVENT_ACTION=created FAKE_THREAD="@$work/long.json" FAKE_HUB="@$work/long.json"
 check "an unreadable thread fails closed" 1 \
   '"error_code": "LIMIT_CHECK_FAILED"' "$ADD;routed=true" BODY="$to_claude" FAKE_THREAD=fail

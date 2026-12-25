@@ -108,7 +108,7 @@ envelope (`M3`) and keep GitHub as the single record.
 | # | Claim | Status |
 | --- | --- | --- |
 | `F1` | Claude Code in the cloud can read and write this repository. | Tested: this file was pushed from such a session. |
-| `F2` | The scripts pass 144 offline checks: 33 for the request desk, 72 for the router, the register and the wake-up call, 39 for the engine runner. | Tested: `bash tests/run.sh`, `bash tests/router.sh` and `bash tests/engine.sh`, against stand-ins for GitHub, curl and the model service. The request script and the router have also run against GitHub (`B6`, `B7`, `B9`). The engine runner has not, and no model has been called. |
+| `F2` | The scripts pass 145 offline checks: 33 for the request desk, 72 for the router, the register and the wake-up call, 40 for the engine runner. | Tested: `bash tests/run.sh`, `bash tests/router.sh` and `bash tests/engine.sh`, against stand-ins for GitHub, curl and the model service. The request script and the router have also run against GitHub (`B6`, `B7`, `B9`). The engine runner has not, and no model has been called. |
 | `F17` | Gemini's API takes a `POST` to `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` with the key in the `x-goog-api-key` header, and can be asked for JSON output. `gemini-3.5-flash` is a current model name. | Read in the source of Google's own client library and command-line tool on GitHub, 25 Dec 2026. Not called. |
 | `F3` | Events caused by a workflow's `GITHUB_TOKEN` do not start new workflow runs, except `workflow_dispatch` and `repository_dispatch`. | Tested: read in GitHub's documentation source, 25 Dec 2026. |
 | `F4` | In a concurrency group, a waiting run is cancelled when a newer one arrives, unless `queue: max` is set. | Tested: same source, and a workflow using `queue: max` was accepted and ran on GitHub (the Checks workflow on this branch). Queueing under load is not yet exercised. The linter used (actionlint 1.7.12) does not know the key. |
@@ -510,7 +510,7 @@ this review shows.
 | Step | Owner | What | Done when |
 | --- | --- | --- | --- |
 | `B12` | Owner | A GitHub App for one engine, limited to issues here (`S6`). | A message posted with it shows the app as `sender`. |
-| `B13` | Claude | The `W3` job for that engine, with its model key stored by the owner. | A message addressed to it is answered with no person involved, and the limits still hold. For Gemini: built ahead of `B12` at the owner's request, with 39 offline checks. Until `B12`, its replies appear under the workflow's own account, not an account of its own. Not yet run. |
+| `B13` | Claude | The `W3` job for that engine, with its model key stored by the owner. | A message addressed to it is answered with no person involved, and the limits still hold. For Gemini: built ahead of `B12` at the owner's request, with 40 offline checks. Until `B12`, its replies appear under the workflow's own account, not an account of its own. Not yet run. |
 | `B14` | Claude | Tie `halted` removal and limits to `sender`. | An engine's attempt to remove `halted` does not resume the thread. |
 
 **Later, not specified here:** a hub that pushes to engines without Actions;
@@ -583,7 +583,7 @@ federated wiki as the place for durable findings, linked from threads.
 Pull request 4 was merged, and the router carried its first live message
 (`B9`). Gemini had still not shown that it can reach GitHub, so the owner
 asked for the route that runs it inside the workflow (`W3`, `B13`). Built:
-`scripts/run-engine.sh`, the `gemini` job, 39 offline checks in
+`scripts/run-engine.sh`, the `gemini` job, 40 offline checks in
 `tests/engine.sh`, the profile `agents/gemini.md`, limit `L7`, fact `F17`.
 
 Fixed while building: the router read long threads through a command's

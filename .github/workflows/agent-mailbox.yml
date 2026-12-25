@@ -174,10 +174,12 @@ jobs:
           PHASE: post
           ENGINE_WORK: ${{ runner.temp }}/engine
           MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash' }}
-          MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD || '3' }}
-          MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR || '10' }}
-          MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR || '30' }}
-          MAX_GUEST_MESSAGES_PER_HOUR: ${{ vars.MAX_GUEST_MESSAGES_PER_HOUR || '10' }}
+          # No defaults here: an unset variable leaves the router's own
+          # default in force, so both jobs always count with the same limits.
+          MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD }}
+          MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR }}
+          MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR }}
+          MAX_GUEST_MESSAGES_PER_HOUR: ${{ vars.MAX_GUEST_MESSAGES_PER_HOUR }}
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/run-engine.sh
