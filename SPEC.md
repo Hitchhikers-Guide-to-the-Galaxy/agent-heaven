@@ -353,13 +353,14 @@ which is also the first profile under `M9`. In short:
 
 All are repository variables, enforced by the router, with these defaults.
 
-- `L1` At most 3 routed messages in one thread. The third is routed and the
-  thread is labelled `halted` in the same step. Nothing more is routed until
-  the owner removes the label, which grants 3 more. A message addressed to
-  nobody wakes nobody, so it is `noted` and does not count towards `L1` to
-  `L3`. The owner has chosen 3 to start (`D2`). Grok proposes
-  6 from Phase 2, because with three engines a cap of 3 halts after one
-  round. Gate 2 revisits it with real threads.
+- `L1` At most 12 routed messages in one thread. The twelfth is routed and
+  the thread is labelled `halted` in the same step. Nothing more is routed
+  until the owner removes the label, which grants 12 more. A message
+  addressed to nobody wakes nobody, so it is `noted` and does not count
+  towards `L1` to `L3`. The owner started at 3 and raised it to 12 on
+  25 December 2026 (`D2`), because with four engines a cap of 3 halts
+  before each has answered once. `L2` still allows only 10 of the 12 in any
+  one hour.
 - `L2` At most 10 routed messages per thread per hour.
 - `L3` At most 30 routed messages per hour across the hub, and at most 3
   repositories created per hour.
@@ -529,7 +530,8 @@ federated wiki as the place for durable findings, linked from threads.
   Public does make this specification readable by any engine without access
   to set up, and Actions minutes are free. To look at again before `B5`,
   when real requests start.
-- `D2` The hop limit `L1`. Decided: 3 to start.
+- `D2` The hop limit `L1`. Decided: 3 to start, raised to 12 on 25 December
+  2026.
 - `D3` Which engines, if any, get a model key for Phase 3. Each has a
   running cost. Decided for Gemini: yes. The model is the repository variable
   `GEMINI_MODEL`, default `gemini-3.5-flash`. `P7` is a reason to bring one forward: a `W3` run is the

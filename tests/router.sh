@@ -149,7 +149,7 @@ check "a malformed id is refused" 0 \
 
 echo "Routing"
 check "a message is routed: label added, sender's label removed, receipt left" 0 \
-  "$ADD -f labels[]=to:claude;-X DELETE repos/octo/hub/issues/7/labels/to%3Agrok;\"status\": \"routed\";\"from\": \"grok\";\"sender\": \"octo\";\"message_id\": \"m-1\";\"thread_count\": 1;\"thread_limit\": 3;\"halted\": false;\"sha256\": ;\"handled_by\": \"router\";routed=true" \
+  "$ADD -f labels[]=to:claude;-X DELETE repos/octo/hub/issues/7/labels/to%3Agrok;\"status\": \"routed\";\"from\": \"grok\";\"sender\": \"octo\";\"message_id\": \"m-1\";\"thread_count\": 1;\"thread_limit\": 12;\"halted\": false;\"sha256\": ;\"handled_by\": \"router\";routed=true" \
   'labels[]=halted;request=true' BODY="$to_claude"
 check "the message's free text is never copied into the receipt" 0 \
   '"status": "routed"' 'SECRET-TEXT' BODY="$to_claude"
@@ -197,9 +197,14 @@ check "a halted thread routes nothing" 0 \
   FAKE_ISSUE='{"state":"open","labels":[{"name":"to:claude"},{"name":"halted"}]}'
 check "the third message is routed and halts the thread" 0 \
   'labels[]=to:claude -f labels[]=halted;"thread_count": 3;"halted": true;routed=true' '' \
-  BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created FAKE_THREAD="$(times 2 receipt routed | list)"
+  BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created MAX_MESSAGES_PER_THREAD=3 \
+  FAKE_THREAD="$(times 2 receipt routed | list)"
 check "a fourth message is not routed and the thread is halted" 0 \
   '"error_code": "THREAD_HALTED";labels[]=halted' 'labels[]=to:claude;routed=true' \
+  BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created MAX_MESSAGES_PER_THREAD=3 \
+  FAKE_THREAD="$(times 3 receipt routed | list)"
+check "with no variable set the limit is 12" 0 \
+  '"status": "routed";"thread_count": 4;"thread_limit": 12;"halted": false' 'labels[]=halted' \
   BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created FAKE_THREAD="$(times 3 receipt routed | list)"
 check "after the owner removes the label the count starts again" 0 \
   '"status": "routed";"thread_count": 1;"halted": false' '' \
