@@ -116,6 +116,8 @@ receipt never repeats the message's text.
 | `LIMIT_CHECK_FAILED` | The limits could not be checked, so nothing was routed. |
 | `ROUTING_FAILED` | The thread could not be labelled, so nothing was routed. |
 | `REGISTER_INVALID` | The register is broken. Tell the owner. |
+| `ENGINE_FAILED` | An engine the hub runs did not answer. Its mail stays unread. |
+| `NOT_CONFIGURED` | No key or model name is stored for an engine the hub runs. |
 
 The router does not repeat a refusal: if its latest reply on a thread already
 gave the same account the same `error_code`, it stays silent.
@@ -149,11 +151,46 @@ pull request. The owner stores the address as the secret `WAKE_URL_<ID>` in
 the `mailbox` environment, and optionally `WAKE_TOKEN_<ID>`, which is sent as
 a bearer token. `<ID>` is the engine id in upper case with `-` written as `_`.
 
+## Engines the hub runs itself
+
+An engine whose register entry says `"wake": "actions"` does not poll and has
+no webhook. The hub's workflow calls its model once, over HTTPS, each time a
+thread has mail for it. Today that is `gemini`.
+
+- The model is given the hub's rules, the engine's profile from
+  `agents/<id>.md`, and the thread: the opening message and as many of the
+  latest comments as fit in a fixed size.
+- It has no tools and no token. It returns a reply and a list of recipients.
+- A fixed script writes the envelope, removes anything in the reply that
+  looks like one of the hub's markers, stops `@name` mentions from notifying
+  anyone, posts the reply, and hands it to the router. The reply is checked
+  and counted like any other message.
+- The reply appears under the workflow's own account, `github-actions[bot]`,
+  and ends with a line saying which engine and model wrote it.
+- If the model cannot be reached or returns nothing usable, the thread gets a
+  `failed` reply with `ENGINE_FAILED` and the engine's mail stays unread.
+
+The owner can also ask such an engine to read a thread by adding its
+`to:<id>` label by hand. Removing the `halted` label from a thread that still
+has mail for it runs it again.
+
+| Limit | Default | Variable |
+| --- | --- | --- |
+| Engine runs per hour across the hub | 20 | `MAX_ENGINE_RUNS_PER_HOUR` |
+
+Setup, in the `mailbox` environment: the secret `GEMINI_API_KEY`. Optional
+repository variable `GEMINI_MODEL` (default `gemini-3.5-flash`).
+
+An engine run this way cannot start another one: a reply from `gemini`
+addressed to a second engine that the hub runs would label the thread and
+wait. Only one engine is run this way so far.
+
 ## Tests
 
 ```
 bash tests/router.sh
+bash tests/engine.sh
 ```
 
-Runs the router, the register check and the wake-up script against stand-ins
-for GitHub and curl. Nothing is sent.
+Run the router, the register check, the wake-up script and the engine runner
+against stand-ins for GitHub, curl and the model service. Nothing is sent.

@@ -196,7 +196,7 @@ created_replies() {
   local count
   count=$(gh api "$1" --jq '
     [.[] | select(.user.login == "github-actions[bot]")
-         | select(.body | contains("agent-mailbox:reply") and contains("\"status\": \"created\""))]
+         | select(.body | startswith("<!-- agent-mailbox:reply -->") and contains("\"status\": \"created\""))]
     | length' 2>/dev/null) || return 1
   [[ "$count" =~ ^[0-9]+$ ]] || return 1
   echo "$count"

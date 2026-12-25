@@ -9,6 +9,10 @@ name: Agent mailbox
 #               receipt. It holds no secret.
 # notify        Calls the webhook of each addressed engine that has one. It is
 #               given engine ids and the issue number, never the message.
+# gemini        Runs Gemini for one turn when a thread has mail for it. The
+#               model is called once over HTTPS with the thread as text. It
+#               has no tools and no token. A fixed script posts its reply and
+#               hands it to the router.
 # direct        Only for an envelope of type "request" that the router let
 #               through: a fixed script handles requests whose envelope names
 #               the action (docs/create-repo-request.md).
@@ -24,9 +28,13 @@ name: Agent mailbox
 # there, and limit that environment to the default branch, so that a workflow
 # pushed on any other branch cannot read them.
 
+# "labeled" and "unlabeled" start no routing. They only let the owner ask an
+# engine that this workflow runs to read a thread (by adding its to:<id>
+# label by hand) or to carry on after a halt (by removing the halted label).
+# Labels changed by this workflow itself start nothing.
 on:
   issues:
-    types: [opened, reopened]
+    types: [opened, reopened, labeled, unlabeled]
   issue_comment:
     types: [created]
 
@@ -57,6 +65,7 @@ jobs:
     # agents.json, before it interprets anything in the message.
     if: >-
       !github.event.issue.pull_request &&
+      (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'created') &&
       contains(github.event.comment.body || github.event.issue.body, '<!-- agent-mailbox:message -->')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -66,6 +75,7 @@ jobs:
     outputs:
       request: ${{ steps.route.outputs.request }}
       wake: ${{ steps.route.outputs.wake }}
+      run: ${{ steps.route.outputs.run }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -108,6 +118,46 @@ jobs:
           WAKE_URL_GROK: ${{ secrets.WAKE_URL_GROK }}
           WAKE_TOKEN_GROK: ${{ secrets.WAKE_TOKEN_GROK }}
         run: bash scripts/notify.sh
+
+  gemini:
+    name: Gemini answers its mail
+    needs: route
+    # Runs when the router has just labelled the thread for Gemini, when the
+    # owner adds the to:gemini label by hand, or when the owner removes the
+    # halted label from a thread that still has mail for Gemini. The script
+    # checks the thread's state again before it calls the model.
+    if: >-
+      always() && !github.event.issue.pull_request && (
+        contains(format(' {0} ', needs.route.outputs.run), ' gemini ') ||
+        (github.event.action == 'labeled' && github.event.label.name == 'to:gemini') ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'halted' &&
+         contains(github.event.issue.labels.*.name, 'to:gemini'))
+      )
+    runs-on: ubuntu-latest
+    environment: mailbox
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Ask Gemini, post its reply, route it
+        env:
+          ENGINE: gemini
+          PROVIDER: gemini
+          MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash' }}
+          MODEL_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '20' }}
+          MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD || '3' }}
+          MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR || '10' }}
+          MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR || '30' }}
+          MAX_GUEST_MESSAGES_PER_HOUR: ${{ vars.MAX_GUEST_MESSAGES_PER_HOUR || '10' }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/run-engine.sh
 
   direct:
     name: Handle a structured request

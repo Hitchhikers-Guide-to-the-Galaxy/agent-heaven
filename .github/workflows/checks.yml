@@ -31,5 +31,8 @@ jobs:
       - name: Router, register and wake-up script against stand-ins
         run: bash tests/router.sh
 
+      - name: Engine runner against stand-ins
+        run: bash tests/engine.sh
+
       - name: Shell lint
         run: shellcheck scripts/*.sh tests/*.sh tests/fake-gh/gh tests/fake-gh/curl
