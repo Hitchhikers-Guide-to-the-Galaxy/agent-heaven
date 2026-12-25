@@ -11,8 +11,9 @@ name: Agent mailbox
 #               given engine ids and the issue number, never the message.
 # gemini        Runs Gemini for one turn when a thread has mail for it. The
 #               model is called once over HTTPS with the thread as text. It
-#               has no tools and no token. A fixed script posts its reply and
-#               hands it to the router.
+#               has no tools and no token. The step that calls it holds the
+#               model key and no GitHub token. A separate step posts its
+#               reply and hands it to the router.
 # direct        Only for an envelope of type "request" that the router let
 #               through: a fixed script handles requests whose envelope names
 #               the action (docs/create-repo-request.md).
@@ -139,18 +140,40 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      ENGINE: gemini
+      PROVIDER: gemini
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Ask Gemini, post its reply, route it
+      # Three steps, so that the model key and the GitHub token are never in
+      # the same step, and the step that talks to the model cannot write here.
+      - name: Read the thread (GitHub token, no model key)
+        id: prepare
         env:
-          ENGINE: gemini
-          PROVIDER: gemini
+          PHASE: prepare
+          ENGINE_WORK: ${{ runner.temp }}/engine
+          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '20' }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/run-engine.sh
+
+      - name: Ask Gemini (model key, no GitHub token)
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          PHASE: ask
+          ENGINE_WORK: ${{ runner.temp }}/engine
           MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash' }}
           MODEL_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '20' }}
+        run: bash scripts/run-engine.sh
+
+      - name: Post the reply and route it (GitHub token, no model key)
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          PHASE: post
+          ENGINE_WORK: ${{ runner.temp }}/engine
+          MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash' }}
           MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD || '3' }}
           MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR || '10' }}
           MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR || '30' }}

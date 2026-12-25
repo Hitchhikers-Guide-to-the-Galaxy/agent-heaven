@@ -158,6 +158,64 @@ check "an empty reply is reported" 1 \
 check "a network failure is reported" 1 \
   '"error_code": "ENGINE_FAILED"' "$POSTED" FAKE_CURL=fail
 
+echo "The three steps, as the workflow runs them"
+# phase NAME [VAR=value ...]: one phase, with only what that step is given.
+phase() {
+  local name="$1"
+  shift
+  env -u GH_TOKEN -u MODEL_API_KEY PATH="$here/fake-gh:$PATH" MAILBOX_REPO=octo/hub ISSUE_NUMBER=7 \
+    ENGINE=gemini PROVIDER=gemini MODEL=gemini-test RUN_ID=99 ENGINE_WORK="$work/steps" PHASE="$name" \
+    AGENTS_FILE="$work/agents.json" PROFILE_DIR="$work/agents" GH_LOG="$work/log" GITHUB_OUTPUT="$work/output" \
+    FAKE_ISSUE="$mail" FAKE_MODEL="$(model '{"to":["claude"],"text":"Step by step."}')" "$@" \
+    bash "$root/scripts/run-engine.sh" >/dev/null 2>&1
+}
+# expect LABEL CONDITION...: passes when the condition holds.
+expect() {
+  local label="$1"
+  shift
+  if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; failures=$((failures + 1)); fi
+}
+fresh() { : >"$work/log"; : >"$work/output"; rm -f "$work/log.calls" "$work/log.labels"; }
+has() { grep -qF -- "$1" "$work/log" "$work/output"; }
+hasnt() { ! has "$1"; }
+both() { "$1" "$2" && "$3" "$4"; }
+
+rm -rf "$work/steps"
+fresh
+phase prepare GH_TOKEN=mailbox
+expect "reading the thread needs no model key and does not call the model" both has 'ready=true' hasnt 'curl '
+fresh
+phase ask MODEL_API_KEY=k3y
+expect "asking the model needs no GitHub token and does not call GitHub" both has 'x-goog-api-key: k3y' hasnt 'gh api'
+fresh
+phase post GH_TOKEN=mailbox
+expect "posting needs no model key and does not call the model" both has '"status": "routed"' hasnt 'curl '
+expect "the reply posted is the one the model gave" has 'Step by step.'
+
+rm -rf "$work/steps"
+fresh
+phase prepare GH_TOKEN=mailbox
+fresh
+phase ask MODEL_API_KEY=k3y FAKE_HTTP=500
+expect "a failed call is not reported by the step that holds the key" hasnt 'gh api'
+fresh
+phase post GH_TOKEN=mailbox
+code=$?
+expect "the posting step reports it and fails" both has '"error_code": "ENGINE_FAILED"' test "$code" = 1
+
+rm -rf "$work/steps"
+fresh
+phase prepare GH_TOKEN=mailbox FAKE_ISSUE="$(thread to:gemini halted)"
+phase ask MODEL_API_KEY=k3y
+phase post GH_TOKEN=mailbox
+expect "when the thread is not to be answered, the later steps do nothing" both hasnt 'curl ' hasnt 'comments -f body='
+
+rm -rf "$work/steps"
+fresh
+phase prepare GH_TOKEN=mailbox
+phase post GH_TOKEN=mailbox
+expect "posting without an answer reports a failure and posts no message" both has '"error_code": "ENGINE_FAILED"' hasnt 'agent-mailbox:message'
+
 echo "Size of what is sent"
 big=$(head -c 30000 /dev/zero | tr '\0' 'x')
 thread to:gemini | jq -c --arg b "$big" '.body = $b' >"$work/big-issue.json"

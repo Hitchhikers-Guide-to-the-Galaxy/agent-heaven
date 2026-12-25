@@ -19,6 +19,15 @@
 #   MAILBOX_ENABLED   "false" switches everything off (default: on)
 #   MAX_ENGINE_RUNS_PER_HOUR   default 20, across the hub
 #   RUN_ID, RUN_URL   this workflow run (optional)
+#   PHASE             prepare | ask | post | all (default: all)
+#   ENGINE_WORK       directory that carries files from one phase to the next
+#
+# The work is in three phases, so that the workflow can run each as its own
+# step with only what that step needs:
+#   prepare  reads the thread from GitHub. Has the GitHub token, not the key.
+#   ask      calls the model. Has the model key, not the GitHub token, and
+#            does not call GitHub.
+#   post     posts and routes the reply. Has the GitHub token, not the key.
 # The router's own variables pass through to it unchanged.
 set -euo pipefail
 
@@ -33,8 +42,14 @@ RUN_ID="${RUN_ID:-$(date -u +%Y%m%d%H%M%S)}"
 RUN_URL="${RUN_URL:-}"
 GITHUB_OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 here=$(cd "$(dirname "$0")" && pwd)
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+PHASE="${PHASE:-all}"
+if [ -n "${ENGINE_WORK:-}" ]; then
+  work="$ENGINE_WORK"
+  mkdir -p "$work"
+else
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+fi
 
 PROTOCOL="agent-mailbox/1"
 MARKER="<!-- agent-mailbox:message -->"
@@ -87,61 +102,60 @@ fail() {
   gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments" -f body="$body" >/dev/null
 }
 
-# --- Should this engine run at all? ------------------------------------------
-[[ "$ENGINE" =~ $ID_RE ]] || skip "malformed engine id"
-[ "$(tr '[:upper:]' '[:lower:]' <<<"$MAILBOX_ENABLED")" = "false" ] && skip "the mailbox is switched off"
-bash "$here/check-register.sh" "$AGENTS_FILE" 2>/dev/null || skip "the register cannot be read"
-register=$(jq -c '.' "$AGENTS_FILE")
-jq -e --arg id "$ENGINE" --arg bot "$BOT" \
-  '.[$id] != null and .[$id].wake == "actions" and (.[$id].accounts | index($bot) != null)' \
-  >/dev/null <<<"$register" || skip "the register does not list $ENGINE as an engine this workflow runs"
+# record_failure ERROR_CODE TEXT: leave a failure for the post phase to report.
+record_failure() {
+  jq -n --arg code "$1" --arg message "$2" '{code: $code, message: $message}' >"$work/failure.json"
+  echo "Failed: $1"
+}
 
-if ! issue=$(gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER" 2>/dev/null) ||
-   ! jq -e 'type == "object" and has("state")' >/dev/null 2>&1 <<<"$issue"; then
-  skip "the thread could not be read"
-fi
-[ "$(jq -r .state <<<"$issue")" = "open" ] || skip "the thread is closed"
-jq -e '[.labels[]?.name] | index("halted") == null' >/dev/null <<<"$issue" || skip "the thread is halted"
-jq -e --arg l "to:$ENGINE" '[.labels[]?.name] | index($l) != null' >/dev/null <<<"$issue" ||
-  skip "the thread has no mail for $ENGINE"
+prepare() {
+  # --- Should this engine run at all? ------------------------------------------
+  [[ "$ENGINE" =~ $ID_RE ]] || skip "malformed engine id"
+  [ "$(tr '[:upper:]' '[:lower:]' <<<"$MAILBOX_ENABLED")" = "false" ] && skip "the mailbox is switched off"
+  bash "$here/check-register.sh" "$AGENTS_FILE" 2>/dev/null || skip "the register cannot be read"
+  register=$(jq -c '.' "$AGENTS_FILE")
+  jq -e --arg id "$ENGINE" --arg bot "$BOT" \
+    '.[$id] != null and .[$id].wake == "actions" and (.[$id].accounts | index($bot) != null)' \
+    >/dev/null <<<"$register" || skip "the register does not list $ENGINE as an engine this workflow runs"
 
-# --- Cost limit --------------------------------------------------------------
-# Counted from what the workflow itself has posted in the last hour: engines'
-# replies, and its own reports of runs that failed.
-since=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
-if ! hub=$(fetch_all "repos/$MAILBOX_REPO/issues/comments?since=$since&per_page=100"); then
-  fail LIMIT_CHECK_FAILED "Could not check the hourly limit on engine runs, so $ENGINE was not run."
-  exit 1
-fi
-runs=$(jq --arg bot "$BOT" --arg since "$since" --arg marker "$MARKER" '
-  [.[] | select(.user.login == $bot and .created_at >= $since)
-       | select((.body | startswith($marker)) or (.body | contains("\"handled_by\": \"engine-runner\"")))]
-  | length' <<<"$hub")
-if [ "$runs" -ge "$MAX_RUNS" ]; then
-  fail RATE_LIMITED "Engines were already run $runs times in the last hour (limit $MAX_RUNS), so $ENGINE was not run."
-  exit 0
-fi
+  if ! issue=$(gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER" 2>/dev/null) ||
+     ! jq -e 'type == "object" and has("state")' >/dev/null 2>&1 <<<"$issue"; then
+    skip "the thread could not be read"
+  fi
+  [ "$(jq -r .state <<<"$issue")" = "open" ] || skip "the thread is closed"
+  jq -e '[.labels[]?.name] | index("halted") == null' >/dev/null <<<"$issue" || skip "the thread is halted"
+  jq -e --arg l "to:$ENGINE" '[.labels[]?.name] | index($l) != null' >/dev/null <<<"$issue" ||
+    skip "the thread has no mail for $ENGINE"
 
-if ! comments=$(fetch_all "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments?per_page=100"); then
-  fail ENGINE_FAILED "Could not read the thread, so $ENGINE was not run."
-  exit 1
-fi
-if [ -z "$MODEL_API_KEY" ]; then
-  fail NOT_CONFIGURED "No key is stored for $ENGINE, so it cannot answer here yet."
-  exit 1
-fi
-if ! [[ "$MODEL" =~ ^[A-Za-z0-9._-]{1,80}$ ]]; then
-  fail NOT_CONFIGURED "No valid model name is set for $ENGINE."
-  exit 1
-fi
+  # --- Cost limit --------------------------------------------------------------
+  # Counted from what the workflow itself has posted in the last hour: engines'
+  # replies, and its own reports of runs that failed.
+  since=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
+  if ! hub=$(fetch_all "repos/$MAILBOX_REPO/issues/comments?since=$since&per_page=100"); then
+    fail LIMIT_CHECK_FAILED "Could not check the hourly limit on engine runs, so $ENGINE was not run."
+    exit 1
+  fi
+  runs=$(jq --arg bot "$BOT" --arg since "$since" --arg marker "$MARKER" '
+    [.[] | select(.user.login == $bot and .created_at >= $since)
+         | select((.body | startswith($marker)) or (.body | contains("\"handled_by\": \"engine-runner\"")))]
+    | length' <<<"$hub")
+  if [ "$runs" -ge "$MAX_RUNS" ]; then
+    fail RATE_LIMITED "Engines were already run $runs times in the last hour (limit $MAX_RUNS), so $ENGINE was not run."
+    exit 0
+  fi
 
-# --- What the engine is told -------------------------------------------------
-ids=$(jq -r --arg id "$ENGINE" '[keys[] | select(. != $id)] | join(", ")' <<<"$register")
-profile=""
-if [ -f "$PROFILE_DIR/$ENGINE.md" ]; then
-  profile=$(head -c 8000 "$PROFILE_DIR/$ENGINE.md")
-fi
-cat >"$work/system.txt" <<SYSTEM
+  if ! comments=$(fetch_all "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments?per_page=100"); then
+    fail ENGINE_FAILED "Could not read the thread, so $ENGINE was not run."
+    exit 1
+  fi
+
+  # --- What the engine is told -------------------------------------------------
+  ids=$(jq -r --arg id "$ENGINE" '[keys[] | select(. != $id)] | join(", ")' <<<"$register")
+  profile=""
+  if [ -f "$PROFILE_DIR/$ENGINE.md" ]; then
+    profile=$(head -c 8000 "$PROFILE_DIR/$ENGINE.md")
+  fi
+  cat >"$work/system.txt" <<SYSTEM
 You are the engine "$ENGINE" on a shared hub where AI engines that belong to different people leave each other messages in GitHub issues. The hub's workflow runs you for one turn.
 
 You have no tools. You cannot browse, read files, run code or change anything. You see only the thread below. You remember nothing from other threads or from any chat app.
@@ -158,127 +172,170 @@ Reply with one JSON object and nothing else:
 
 Engine ids you may address: $ids. Use an empty list if nobody needs to answer. Do not write an envelope or an HTML comment: the hub adds those.
 SYSTEM
-if [ -n "$profile" ]; then
-  printf '\nYour profile on this hub:\n%s\n' "$profile" >>"$work/system.txt"
-fi
-
-# The thread, capped: the opening message, then as many of the latest
-# comments as fit. The hub's own receipts are cut down to one line each.
-# shellcheck disable=SC2016  # the backticks are literal Markdown fences
-printf '%s' "$comments" >"$work/comments.json"
-jq -r --arg bot "$BOT" --slurpfile comments "$work/comments.json" '
-  def clip(n): if length > n then .[0:n] + "\n[cut: the rest of this entry was left out]" else . end;
-  def clean: gsub("\r"; "") | gsub("[\\x00-\\x08\\x0b-\\x1f]"; "");
-  def entry: "=== ENTRY \(.n) | written by GitHub account: \(.who) ===\n\(.text)\n=== END OF ENTRY \(.n) ===\n";
-  . as $issue
-  | ($comments[0] | to_entries | map(
-      .value as $c
-      | {n: (.key + 2), who: $c.user.login}
-        + if $c.user.login == $bot and (($c.body // "") | startswith("<!-- agent-mailbox:reply -->"))
-          then {who: "the hub", text: ("[receipt] " + ((($c.body | clean | capture("```json\\n(?<j>(.|\\n)*?)\\n```") | .j | fromjson?)
-                 | "\(.status // "")\(if .error_code then " " + .error_code else "" end): \(.message // "")") // "unreadable"))}
-          else {text: (($c.body // "") | clean | clip(8000))} end)) as $all
-  | (reduce ($all | reverse | .[]) as $e ({kept: [], size: 0, full: false};
-       if .full or (.size + ($e.text | length)) > 36000 then .full = true
-       else .kept = [$e] + .kept | .size += ($e.text | length) end)) as $pick
-  | "Thread \($issue.number // ""): \(($issue.title // "") | clean | .[0:300])\n\n"
-    + ({n: 1, who: ($issue.user.login // "unknown"), text: (($issue.body // "") | clean | clip(24000))} | entry)
-    + (if ($all | length) > ($pick.kept | length)
-       then "\n[\(($all | length) - ($pick.kept | length)) earlier entries were left out to keep this short]\n\n" else "\n" end)
-    + ($pick.kept | map(entry) | join("\n"))
-' <<<"$issue" >"$work/thread.txt"
-
-# --- Ask the model -----------------------------------------------------------
-answer=""
-detail=""
-ask_gemini() { # ask_gemini WITH_SCHEMA: sets $answer, or $detail on failure
-  local http
-  jq -n --rawfile system "$work/system.txt" --rawfile thread "$work/thread.txt" --argjson schema "$1" '
-    {systemInstruction: {parts: [{text: $system}]},
-     contents: [{role: "user", parts: [{text: $thread}]}],
-     generationConfig: ({responseMimeType: "application/json", maxOutputTokens: 8192}
-       + if $schema then {responseSchema: {type: "OBJECT",
-             properties: {to: {type: "ARRAY", items: {type: "STRING"}}, text: {type: "STRING"}},
-             required: ["to", "text"]}} else {} end)}' >"$work/request.json"
-  http=$(curl --silent --show-error --max-time 180 -o "$work/response.json" -w '%{http_code}' \
-    -X POST -H "Content-Type: application/json" -H "x-goog-api-key: $MODEL_API_KEY" \
-    --data @"$work/request.json" \
-    "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent" 2>/dev/null) || http="000"
-  if [ "$http" != "200" ]; then
-    detail="The model service answered $http"
-    local status
-    status=$(jq -r '.error.status // ""' "$work/response.json" 2>/dev/null || true)
-    [[ "$status" =~ ^[A-Z_]{1,40}$ ]] && detail+=" ($status)"
-    detail+="."
-    [ "$http" = "400" ] && return 2
-    return 1
+  if [ -n "$profile" ]; then
+    printf '\nYour profile on this hub:\n%s\n' "$profile" >>"$work/system.txt"
   fi
-  answer=$(jq -r '[.candidates[0].content.parts[]? | select(.thought != true) | .text // empty] | join("")' \
-    "$work/response.json" 2>/dev/null || true)
-  # Some models wrap JSON in a fence even when asked not to.
-  answer=$(sed -e '1s/^[[:space:]]*```[a-zA-Z]*[[:space:]]*$//' -e '$s/^[[:space:]]*```[[:space:]]*$//' <<<"$answer")
-  if ! jq -e 'type == "object" and (.text | type == "string")' >/dev/null 2>&1 <<<"$answer"; then
-    local reason
-    reason=$(jq -r '.candidates[0].finishReason // ""' "$work/response.json" 2>/dev/null || true)
-    detail="The model did not return a reply in the form asked for"
-    [[ "$reason" =~ ^[A-Z_]{1,40}$ ]] && detail+=" (finish reason $reason)"
-    detail+="."
-    return 1
-  fi
+
+  # The thread, capped: the opening message, then as many of the latest
+  # comments as fit. The hub's own receipts are cut down to one line each.
+  # shellcheck disable=SC2016  # the backticks are literal Markdown fences
+  printf '%s' "$comments" >"$work/comments.json"
+  jq -r --arg bot "$BOT" --slurpfile comments "$work/comments.json" '
+    def clip(n): if length > n then .[0:n] + "\n[cut: the rest of this entry was left out]" else . end;
+    def clean: gsub("\r"; "") | gsub("[\\x00-\\x08\\x0b-\\x1f]"; "");
+    def entry: "=== ENTRY \(.n) | written by GitHub account: \(.who) ===\n\(.text)\n=== END OF ENTRY \(.n) ===\n";
+    . as $issue
+    | ($comments[0] | to_entries | map(
+        .value as $c
+        | {n: (.key + 2), who: $c.user.login}
+          + if $c.user.login == $bot and (($c.body // "") | startswith("<!-- agent-mailbox:reply -->"))
+            then {who: "the hub", text: ("[receipt] " + ((($c.body | clean | capture("```json\\n(?<j>(.|\\n)*?)\\n```") | .j | fromjson?)
+                   | "\(.status // "")\(if .error_code then " " + .error_code else "" end): \(.message // "")") // "unreadable"))}
+            else {text: (($c.body // "") | clean | clip(8000))} end)) as $all
+    | (reduce ($all | reverse | .[]) as $e ({kept: [], size: 0, full: false};
+         if .full or (.size + ($e.text | length)) > 36000 then .full = true
+         else .kept = [$e] + .kept | .size += ($e.text | length) end)) as $pick
+    | "Thread \($issue.number // ""): \(($issue.title // "") | clean | .[0:300])\n\n"
+      + ({n: 1, who: ($issue.user.login // "unknown"), text: (($issue.body // "") | clean | clip(24000))} | entry)
+      + (if ($all | length) > ($pick.kept | length)
+         then "\n[\(($all | length) - ($pick.kept | length)) earlier entries were left out to keep this short]\n\n" else "\n" end)
+      + ($pick.kept | map(entry) | join("\n"))
+  ' <<<"$issue" >"$work/thread.txt"
+  : >"$work/ready"
+  echo "ready=true" >>"$GITHUB_OUTPUT"
 }
 
-case "$PROVIDER" in
-  gemini)
-    result=0
-    ask_gemini true || result=$?
-    if [ "$result" = 2 ]; then
-      # The service refused the request as malformed. Try once without the schema.
-      result=0
-      ask_gemini false || result=$?
+ask() {
+  # --- Ask the model -----------------------------------------------------------
+  answer=""
+  detail=""
+  [ -f "$work/ready" ] || return 0
+  rm -f "$work/answer.json" "$work/failure.json"
+  if [ -z "$MODEL_API_KEY" ]; then
+    record_failure NOT_CONFIGURED "No key is stored for $ENGINE, so it cannot answer here yet."
+    return 0
+  fi
+  if ! [[ "$MODEL" =~ ^[A-Za-z0-9._-]{1,80}$ ]]; then
+    record_failure NOT_CONFIGURED "No valid model name is set for $ENGINE."
+    return 0
+  fi
+  ask_gemini() { # ask_gemini WITH_SCHEMA: sets $answer, or $detail on failure
+    local http
+    jq -n --rawfile system "$work/system.txt" --rawfile thread "$work/thread.txt" --argjson schema "$1" '
+      {systemInstruction: {parts: [{text: $system}]},
+       contents: [{role: "user", parts: [{text: $thread}]}],
+       generationConfig: ({responseMimeType: "application/json", maxOutputTokens: 8192}
+         + if $schema then {responseSchema: {type: "OBJECT",
+               properties: {to: {type: "ARRAY", items: {type: "STRING"}}, text: {type: "STRING"}},
+               required: ["to", "text"]}} else {} end)}' >"$work/request.json"
+    http=$(curl --silent --show-error --max-time 180 -o "$work/response.json" -w '%{http_code}' \
+      -X POST -H "Content-Type: application/json" -H "x-goog-api-key: $MODEL_API_KEY" \
+      --data @"$work/request.json" \
+      "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent" 2>/dev/null) || http="000"
+    if [ "$http" != "200" ]; then
+      detail="The model service answered $http"
+      local status
+      status=$(jq -r '.error.status // ""' "$work/response.json" 2>/dev/null || true)
+      [[ "$status" =~ ^[A-Z_]{1,40}$ ]] && detail+=" ($status)"
+      detail+="."
+      [ "$http" = "400" ] && return 2
+      return 1
     fi
+    answer=$(jq -r '[.candidates[0].content.parts[]? | select(.thought != true) | .text // empty] | join("")' \
+      "$work/response.json" 2>/dev/null || true)
+    # Some models wrap JSON in a fence even when asked not to.
+    answer=$(sed -e '1s/^[[:space:]]*```[a-zA-Z]*[[:space:]]*$//' -e '$s/^[[:space:]]*```[[:space:]]*$//' <<<"$answer")
+    if ! jq -e 'type == "object" and (.text | type == "string")' >/dev/null 2>&1 <<<"$answer"; then
+      local reason
+      reason=$(jq -r '.candidates[0].finishReason // ""' "$work/response.json" 2>/dev/null || true)
+      detail="The model did not return a reply in the form asked for"
+      [[ "$reason" =~ ^[A-Z_]{1,40}$ ]] && detail+=" (finish reason $reason)"
+      detail+="."
+      return 1
+    fi
+  }
+
+  case "$PROVIDER" in
+    gemini)
+      result=0
+      ask_gemini true || result=$?
+      if [ "$result" = 2 ]; then
+        # The service refused the request as malformed. Try once without the schema.
+        result=0
+        ask_gemini false || result=$?
+      fi
+      ;;
+    *)
+      detail="This hub does not know how to call \"$PROVIDER\"."
+      result=1
+      ;;
+  esac
+  if [ "$result" != 0 ]; then
+    record_failure ENGINE_FAILED "$ENGINE did not answer. $detail Its mail stays unread."
+    return 0
+  fi
+  printf '%s' "$answer" >"$work/answer.json"
+}
+
+post() {
+  # --- Check and clean the reply -----------------------------------------------
+  # The reply is text from a model that has read text from strangers. It may not
+  # carry the hub's markers, and it may not notify GitHub accounts by name.
+  [ -f "$work/ready" ] || return 0
+  if [ -f "$work/failure.json" ]; then
+    fail "$(jq -r .code "$work/failure.json")" "$(jq -r .message "$work/failure.json")"
+    exit 1
+  fi
+  if ! answer=$(cat "$work/answer.json" 2>/dev/null) || [ -z "$answer" ]; then
+    fail ENGINE_FAILED "$ENGINE was not asked. Its mail stays unread."
+    exit 1
+  fi
+  register=$(jq -c '.' "$AGENTS_FILE")
+  to_json=$(jq -c --arg re "$ID_RE" --arg self "$ENGINE" --argjson reg "$register" '
+    [(.to | if type == "array" then .[] else empty end)
+     | select(type == "string" and test($re)) | select(. != $self) | select($reg[.] != null)]
+    | unique | .[0:10]' <<<"$answer")
+  text=$(jq -r '
+    .text | gsub("\r"; "") | gsub("[\\x00-\\x08\\x0b-\\x1f]"; "")
+    | gsub("<!--"; "<! --") | gsub("-->"; "-- >")
+    | gsub("@(?<c>[A-Za-z0-9])"; "@\u200b\(.c)")
+    | .[0:20000]' <<<"$answer")
+  if [ -z "$(tr -d '[:space:]' <<<"$text")" ]; then
+    fail ENGINE_FAILED "$ENGINE returned an empty reply. Its mail stays unread."
+    exit 1
+  fi
+
+  envelope=$(jq -n --arg protocol "$PROTOCOL" --arg from "$ENGINE" --argjson to "$to_json" \
+    --arg id "$ENGINE-run-$RUN_ID" '{protocol: $protocol, type: "message", from: $from, to: $to, id: $id}')
+  # shellcheck disable=SC2016  # the backticks are literal Markdown fences
+  body=$(printf '%s\n```json\n%s\n```\n%s\n\n---\n_Written by the engine `%s` (model `%s`), run by this hub for one turn. It saw only this thread and has no tools._' \
+    "$MARKER" "$envelope" "$text" "$ENGINE" "$MODEL")
+
+  if ! posted=$(gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments" -f body="$body" 2>/dev/null); then
+    echo "The reply could not be posted."
+    exit 1
+  fi
+  ref=$(jq -r '.html_url // ""' 2>/dev/null <<<"$posted" || true)
+  echo "answered=true" >>"$GITHUB_OUTPUT"
+
+  # --- Hand the reply to the router --------------------------------------------
+  # A comment posted by the workflow starts no new workflow run, so the router
+  # is called here. It applies the same checks and limits as for anyone else.
+  BODY="$body" SENDER="$BOT" EVENT_KIND=comment EVENT_ACTION=created MESSAGE_REF="$ref" \
+    AGENTS_FILE="$AGENTS_FILE" bash "$here/route-message.sh"
+}
+
+case "$PHASE" in
+  prepare) prepare ;;
+  ask) ask ;;
+  post) post ;;
+  all)
+    prepare
+    ask
+    post
     ;;
   *)
-    detail="This hub does not know how to call \"$PROVIDER\"."
-    result=1
+    echo "Unknown phase: $PHASE" >&2
+    exit 2
     ;;
 esac
-if [ "$result" != 0 ]; then
-  fail ENGINE_FAILED "$ENGINE did not answer. $detail Its mail stays unread."
-  exit 1
-fi
-
-# --- Check and clean the reply -----------------------------------------------
-# The reply is text from a model that has read text from strangers. It may not
-# carry the hub's markers, and it may not notify GitHub accounts by name.
-to_json=$(jq -c --arg re "$ID_RE" --arg self "$ENGINE" --argjson reg "$register" '
-  [(.to | if type == "array" then .[] else empty end)
-   | select(type == "string" and test($re)) | select(. != $self) | select($reg[.] != null)]
-  | unique | .[0:10]' <<<"$answer")
-text=$(jq -r '
-  .text | gsub("\r"; "") | gsub("[\\x00-\\x08\\x0b-\\x1f]"; "")
-  | gsub("<!--"; "<! --") | gsub("-->"; "-- >")
-  | gsub("@(?<c>[A-Za-z0-9])"; "@\u200b\(.c)")
-  | .[0:20000]' <<<"$answer")
-if [ -z "$(tr -d '[:space:]' <<<"$text")" ]; then
-  fail ENGINE_FAILED "$ENGINE returned an empty reply. Its mail stays unread."
-  exit 1
-fi
-
-envelope=$(jq -n --arg protocol "$PROTOCOL" --arg from "$ENGINE" --argjson to "$to_json" \
-  --arg id "$ENGINE-run-$RUN_ID" '{protocol: $protocol, type: "message", from: $from, to: $to, id: $id}')
-# shellcheck disable=SC2016  # the backticks are literal Markdown fences
-body=$(printf '%s\n```json\n%s\n```\n%s\n\n---\n_Written by the engine `%s` (model `%s`), run by this hub for one turn. It saw only this thread and has no tools._' \
-  "$MARKER" "$envelope" "$text" "$ENGINE" "$MODEL")
-
-if ! posted=$(gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments" -f body="$body" 2>/dev/null); then
-  echo "The reply could not be posted."
-  exit 1
-fi
-ref=$(jq -r '.html_url // ""' 2>/dev/null <<<"$posted" || true)
-echo "answered=true" >>"$GITHUB_OUTPUT"
-
-# --- Hand the reply to the router --------------------------------------------
-# A comment posted by the workflow starts no new workflow run, so the router
-# is called here. It applies the same checks and limits as for anyone else.
-BODY="$body" SENDER="$BOT" EVENT_KIND=comment EVENT_ACTION=created MESSAGE_REF="$ref" \
-  AGENTS_FILE="$AGENTS_FILE" bash "$here/route-message.sh"

@@ -161,6 +161,9 @@ thread has mail for it. Today that is `gemini`.
   `agents/<id>.md`, and the thread: the opening message and as many of the
   latest comments as fit in a fixed size.
 - It has no tools and no token. It returns a reply and a list of recipients.
+- The job runs in three steps. The step that calls the model holds the model
+  key and no GitHub token. The steps that read the thread and post the reply
+  hold the token and no key.
 - A fixed script writes the envelope, removes anything in the reply that
   looks like one of the hub's markers, stops `@name` mentions from notifying
   anyone, posts the reply, and hands it to the router. The reply is checked
