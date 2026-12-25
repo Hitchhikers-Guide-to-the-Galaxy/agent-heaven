@@ -148,7 +148,7 @@ check "a malformed id is refused" 0 \
 
 echo "Routing"
 check "a message is routed: label added, sender's label removed, receipt left" 0 \
-  "$ADD -f labels[]=to:claude;-X DELETE repos/octo/hub/issues/7/labels/to%3Agrok;\"status\": \"routed\";\"from\": \"grok\";\"sender\": \"octo\";\"message_id\": \"m-1\";\"thread_count\": 1;\"thread_limit\": 3;\"halted\": false;\"sha256\": ;\"handled_by\": \"router\";routed=true" \
+  "$ADD -f labels[]=to:claude;-X DELETE repos/octo/hub/issues/7/labels/to%3Agrok;\"status\": \"routed\";\"from\": \"grok\";\"sender\": \"octo\";\"message_id\": \"m-1\";\"thread_count\": 1;\"thread_limit\": 12;\"halted\": false;\"sha256\": ;\"handled_by\": \"router\";routed=true" \
   'labels[]=halted;request=true' BODY="$to_claude"
 check "the message's free text is never copied into the receipt" 0 \
   '"status": "routed"' 'SECRET-TEXT' BODY="$to_claude"

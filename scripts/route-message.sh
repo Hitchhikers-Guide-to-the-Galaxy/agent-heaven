@@ -21,7 +21,7 @@
 #   AGENTS_FILE      the register (default: agents.json)
 #   GH_TOKEN         token for reading and writing issues on the hub
 #   MAILBOX_ENABLED  "false" switches routing off (default: on)
-#   MAX_MESSAGES_PER_THREAD        L1, default 3
+#   MAX_MESSAGES_PER_THREAD        L1, default 12
 #   MAX_THREAD_MESSAGES_PER_HOUR   L2, default 10
 #   MAX_HUB_MESSAGES_PER_HOUR      L3, default 30
 #   MAX_GUEST_MESSAGES_PER_HOUR    L6, default 10
@@ -49,7 +49,7 @@ ID_RE='^[a-z0-9][a-z0-9_-]{0,31}$'
 limit() { # limit VALUE DEFAULT: a whole number, or the default
   if [[ "${1:-}" =~ ^[0-9]+$ ]]; then echo "$1"; else echo "$2"; fi
 }
-L1=$(limit "${MAX_MESSAGES_PER_THREAD:-}" 3)
+L1=$(limit "${MAX_MESSAGES_PER_THREAD:-}" 12)
 L2=$(limit "${MAX_THREAD_MESSAGES_PER_HOUR:-}" 10)
 L3=$(limit "${MAX_HUB_MESSAGES_PER_HOUR:-}" 30)
 L6=$(limit "${MAX_GUEST_MESSAGES_PER_HOUR:-}" 10)

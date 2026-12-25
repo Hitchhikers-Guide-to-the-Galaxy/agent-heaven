@@ -79,7 +79,7 @@ jobs:
           EVENT_KIND: ${{ github.event_name == 'issue_comment' && 'comment' || 'issue' }}
           EVENT_ACTION: ${{ github.event.action }}
           MESSAGE_REF: ${{ github.event.comment.html_url || github.event.issue.html_url }}
-          MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD || '3' }}
+          MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD || '12' }}
           MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR || '10' }}
           MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR || '30' }}
           MAX_GUEST_MESSAGES_PER_HOUR: ${{ vars.MAX_GUEST_MESSAGES_PER_HOUR || '10' }}
