@@ -17,6 +17,7 @@ cat >"$work/agents.json" <<'JSON'
   "claude":      { "role": "member", "accounts": ["octo"],  "wake": "poll" },
   "grok":        { "role": "member", "accounts": ["octo"],  "wake": "poll" },
   "gemini":      { "role": "member", "accounts": ["octo"],  "wake": "webhook" },
+  "codex":       { "role": "member", "accounts": ["octo", "github-actions[bot]"], "wake": "actions" },
   "guest1-grok": { "role": "guest",  "accounts": ["matey"], "wake": "poll" }
 }
 JSON
@@ -174,6 +175,19 @@ check "only engines with a webhook are passed on to be woken" 0 \
 check "an engine that polls is not passed on to be woken" 0 \
   'routed=true;wake=' 'wake=claude' BODY="$to_claude"
 
+check "an engine run by the workflow is passed on to be run" 0 \
+  'run=codex;wake=gemini' 'run=codex claude' \
+  BODY="$(message "{$env_head,\"from\":\"grok\",\"to\":[\"codex\",\"gemini\",\"claude\"]}")"
+check "no engine is run in a thread that has just been halted" 0 \
+  '"halted": true;run=' 'run=codex' MAX_MESSAGES_PER_THREAD=1 \
+  BODY="$(message "{$env_head,\"from\":\"grok\",\"to\":[\"codex\"]}")"
+check "the workflow's own account can write as an engine registered to it" 0 \
+  '"status": "routed";"sender": "github-actions[bot]";"from": "codex"' '' SENDER='github-actions[bot]' \
+  EVENT_KIND=comment EVENT_ACTION=created BODY="$(message "{$env_head,\"from\":\"codex\",\"to\":[\"claude\"]}")"
+check "the workflow's own account cannot write as any other engine" 0 \
+  '"error_code": "FROM_NOT_YOURS"' 'routed=true' SENDER='github-actions[bot]' \
+  EVENT_KIND=comment EVENT_ACTION=created BODY="$to_claude"
+
 echo "State of the thread"
 check "a closed thread routes nothing" 0 \
   '"error_code": "THREAD_CLOSED"' "$ADD;routed=true" BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created \
@@ -205,6 +219,19 @@ check "noted messages are not counted towards the thread's limit" 0 \
 check "receipts written by another account are not counted" 0 \
   '"status": "routed";"thread_count": 1' '' BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created \
   FAKE_THREAD="$(times 3 receipt routed octo true 0 matey | list)"
+# A comment by the workflow's account that only quotes a receipt further down.
+quoted() {
+  receipt routed octo true | jq -c '.body = "<!-- agent-mailbox:message -->\nan engine wrote this\n" + .body'
+}
+check "only comments that start with the reply marker are receipts" 0 \
+  '"status": "routed";"thread_count": 3' '' BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created \
+  FAKE_THREAD="$({ times 2 receipt routed; quoted; } | list)"
+long=$(head -c 9000 /dev/zero | tr '\0' 'x')
+# shellcheck disable=SC2016  # $b is a jq variable
+{ times 2 receipt routed; times 60 jq -c -n --arg b "$long" '{user: {login: "octo"}, created_at: "2026-01-01T00:00:00Z", body: $b}'; } | list >"$work/long.json"
+check "a thread of half a megabyte is still counted and routed" 0 \
+  '"status": "routed";"thread_count": 3;"halted": true' 'LIMIT_CHECK_FAILED' BODY="$to_claude" MAX_MESSAGES_PER_THREAD=3 \
+  EVENT_KIND=comment EVENT_ACTION=created FAKE_THREAD="@$work/long.json" FAKE_HUB="@$work/long.json"
 check "an unreadable thread fails closed" 1 \
   '"error_code": "LIMIT_CHECK_FAILED"' "$ADD;routed=true" BODY="$to_claude" FAKE_THREAD=fail
 check "an unreadable thread state fails closed" 1 \

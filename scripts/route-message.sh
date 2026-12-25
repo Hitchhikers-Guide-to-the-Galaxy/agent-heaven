@@ -27,7 +27,8 @@
 #   MAX_GUEST_MESSAGES_PER_HOUR    L6, default 10
 #   RUN_URL          link to this workflow run (optional)
 #
-# Outputs (GITHUB_OUTPUT): ignored=true | request=true | routed=true, wake=<ids>
+# Outputs (GITHUB_OUTPUT): ignored=true | request=true |
+#   routed=true, wake=<ids to call by webhook>, run=<ids to run in this workflow>
 set -euo pipefail
 
 : "${MAILBOX_REPO:?}" "${ISSUE_NUMBER:?}" "${SENDER:?}"
@@ -62,19 +63,27 @@ lower() { tr '[:upper:]' '[:lower:]'; }
 sender_lc=$(lower <<<"$SENDER")
 
 # fetch_all PATH: every page of a list, as one JSON array. PATH already has a
-# query string. Fails if GitHub does, or if there is too much to count.
+# query string. Fails if GitHub does, or if there is too much to count. The
+# pages go through files, because a long thread does not fit in a command's
+# arguments.
 fetch_all() {
-  local page=1 all='[]' chunk
+  local page=1 dir file
+  dir=$(mktemp -d) || return 1
   while [ "$page" -le 10 ]; do
-    chunk=$(gh api "$1&page=$page" 2>/dev/null) || return 1
-    jq -e 'type == "array"' >/dev/null 2>&1 <<<"$chunk" || return 1
-    all=$(jq -c -n --argjson a "$all" --argjson b "$chunk" '$a + $b')
-    if [ "$(jq 'length' <<<"$chunk")" -lt 100 ]; then
-      echo "$all"
+    file=$(printf '%s/%02d.json' "$dir" "$page")
+    if ! gh api "$1&page=$page" >"$file" 2>/dev/null ||
+       ! jq -e 'type == "array"' "$file" >/dev/null 2>&1; then
+      rm -rf "$dir"
+      return 1
+    fi
+    if [ "$(jq 'length' "$file")" -lt 100 ]; then
+      jq -c -s 'add' "$dir"/*.json
+      rm -rf "$dir"
       return 0
     fi
     page=$((page + 1))
   done
+  rm -rf "$dir"
   return 1
 }
 
@@ -84,7 +93,7 @@ receipts() {
   # shellcheck disable=SC2016  # the backticks are literal Markdown fences
   jq -c --arg bot "$BOT" '
     [.[] | select(.user.login == $bot)
-         | select(.body | contains("<!-- agent-mailbox:reply -->"))
+         | select(.body | startswith("<!-- agent-mailbox:reply -->"))
          | .created_at as $at
          | (.body | gsub("\r"; "") | capture("```json\\n(?<j>(.|\\n)*?)\\n```") | .j | fromjson?)
          | select(type == "object") | . + {created_at: $at}]'
@@ -379,11 +388,18 @@ else
 fi
 reply "$status" "" "$text" "$extra"
 
-# --- Who to wake (W2) --------------------------------------------------------
-# Only ids go to the next job. It never sees the message.
-wake=$(jq -r -n --argjson to "$to_json" --argjson reg "$register" --arg from "$from" \
-  '[$to[] | select(. != $from) | select($reg[.].wake == "webhook")] | join(" ")')
+# --- Who to wake (W2) and who to run (W3) ------------------------------------
+# Only ids go to the next jobs. An engine is not run in a thread that has just
+# been halted, because its answer could not be routed.
+ids_with() {
+  jq -r -n --argjson to "$to_json" --argjson reg "$register" --arg from "$from" --arg how "$1" \
+    '[$to[] | select(. != $from) | select($reg[.].wake == $how)] | join(" ")'
+}
+wake=$(ids_with webhook)
+run=""
+[ "$halted" = true ] || run=$(ids_with actions)
 {
   echo "routed=true"
   echo "wake=$wake"
+  echo "run=$run"
 } >>"$GITHUB_OUTPUT"

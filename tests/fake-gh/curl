@@ -1,6 +1,31 @@
 #!/usr/bin/env bash
-# Stand-in for curl used by tests/router.sh. Records the call and never
-# connects to anything.
+# Stand-in for curl used by the scripts in tests/. Records the call and the
+# data it would have sent, and never connects to anything.
+#
+#   FAKE_CURL=fail       the call fails
+#   FAKE_MODEL=<text>    what is written to the -o file
+#   FAKE_HTTP="400 200"  the status printed for -w, one per call in order
 echo "curl $*" >>"$GH_LOG"
+out="" want_code=false prev=""
+for arg in "$@"; do
+  case "$prev" in
+    -o) out="$arg" ;;
+    -w) want_code=true ;;
+    --data)
+      if [[ "$arg" == @* ]]; then
+        { echo "DATA_BYTES $(wc -c <"${arg#@}")"; cat "${arg#@}"; echo; } >>"$GH_LOG"
+      fi
+      ;;
+  esac
+  prev="$arg"
+done
 [ "${FAKE_CURL:-ok}" = "fail" ] && exit 22
+[ -n "$out" ] && printf '%s' "${FAKE_MODEL:-}" >"$out"
+if $want_code; then
+  n=$(cat "$GH_LOG.calls" 2>/dev/null || echo 0)
+  read -ra codes <<<"${FAKE_HTTP:-200}"
+  [ "$n" -ge "${#codes[@]}" ] && n=$((${#codes[@]} - 1))
+  printf '%s' "${codes[$n]}"
+  echo $((n + 1)) >"$GH_LOG.calls"
+fi
 exit 0
