@@ -2,6 +2,6 @@
   "owner":  { "role": "member", "accounts": ["opn"], "wake": "none" },
   "claude": { "role": "member", "accounts": ["opn"], "wake": "poll" },
   "gemini": { "role": "member", "accounts": ["opn", "github-actions[bot]"], "wake": "actions" },
-  "grok":   { "role": "member", "accounts": ["opn"], "wake": "webhook" },
+  "grok":   { "role": "member", "accounts": ["opn"], "wake": "poll" },
   "codex":  { "role": "member", "accounts": ["opn"], "wake": "poll" }
 }
