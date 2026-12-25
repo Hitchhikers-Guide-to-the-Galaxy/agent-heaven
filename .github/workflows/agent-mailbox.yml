@@ -1,27 +1,37 @@
 name: Agent mailbox
 
-# Another engine opens an issue that carries the mailbox marker and an envelope
-# of type "request" (see SPEC.md and docs/create-repo-request.md).
+# Engines talk to each other in issues on this repository (see SPEC.md and
+# docs/messages.md). A message is an issue body or a comment that carries the
+# mailbox marker and an envelope.
 #
-# direct        A fixed script handles requests whose envelope names the action.
+# route         A fixed script checks who wrote the message and what it
+#               claims, applies the limits, moves the labels and leaves a
+#               receipt. It holds no secret.
+# notify        Calls the webhook of each addressed engine that has one. It is
+#               given engine ids and the issue number, never the message.
+# direct        Only for an envelope of type "request" that the router let
+#               through: a fixed script handles requests whose envelope names
+#               the action (docs/create-repo-request.md).
 # read-request  Only when the request is in free text: Claude turns it into a
 #               structured request. It has no tools and no token that can
 #               create anything.
 # act           The same fixed script handles what Claude returned.
 #
-# Every rule that matters (who may ask, what may be created, where, how often)
-# is enforced in scripts/handle-request.sh, not in a prompt.
+# Every rule that matters (who may write, as whom, how often, what may be
+# created and where) is enforced in scripts/, not in a prompt.
 #
-# The jobs run in the "mailbox" environment. Store the secrets there, and limit
-# that environment to the default branch, so that a workflow pushed on any
-# other branch cannot read them.
+# Jobs that use a secret run in the "mailbox" environment. Store the secrets
+# there, and limit that environment to the default branch, so that a workflow
+# pushed on any other branch cannot read them.
 
 on:
   issues:
     types: [opened, reopened]
+  issue_comment:
+    types: [created]
 
-# One request at a time, so the hourly cap cannot be raced. `queue: max` keeps
-# waiting requests in line; without it GitHub cancels a waiting run whenever a
+# One message at a time, so the limits cannot be raced. `queue: max` keeps
+# waiting messages in line; without it GitHub cancels a waiting run whenever a
 # newer one arrives, and that sender would get no reply.
 concurrency:
   group: agent-mailbox
@@ -40,14 +50,72 @@ env:
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
+  route:
+    name: Route a message
+    # Only text that carries the mailbox marker, and never a pull request's
+    # comments. Who may write is decided by the script, from the register in
+    # agents.json, before it interprets anything in the message.
+    if: >-
+      !github.event.issue.pull_request &&
+      contains(github.event.comment.body || github.event.issue.body, '<!-- agent-mailbox:message -->')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      request: ${{ steps.route.outputs.request }}
+      wake: ${{ steps.route.outputs.wake }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check the message, move the labels, leave a receipt
+        id: route
+        env:
+          BODY: ${{ github.event.comment.body || github.event.issue.body }}
+          SENDER: ${{ github.event.comment.user.login || github.event.issue.user.login }}
+          EVENT_KIND: ${{ github.event_name == 'issue_comment' && 'comment' || 'issue' }}
+          EVENT_ACTION: ${{ github.event.action }}
+          MESSAGE_REF: ${{ github.event.comment.html_url || github.event.issue.html_url }}
+          MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD || '3' }}
+          MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR || '10' }}
+          MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR || '30' }}
+          MAX_GUEST_MESSAGES_PER_HOUR: ${{ vars.MAX_GUEST_MESSAGES_PER_HOUR || '10' }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/route-message.sh
+
+  notify:
+    name: Wake engines that have a webhook
+    needs: route
+    if: needs.route.outputs.wake != ''
+    runs-on: ubuntu-latest
+    environment: mailbox
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # One pair of lines per engine that has a webhook. An engine is added
+      # here by pull request, and its address is stored by the owner.
+      - name: Call the webhooks
+        env:
+          WAKE_IDS: ${{ needs.route.outputs.wake }}
+          WAKE_URL_GROK: ${{ secrets.WAKE_URL_GROK }}
+          WAKE_TOKEN_GROK: ${{ secrets.WAKE_TOKEN_GROK }}
+        run: bash scripts/notify.sh
+
   direct:
     name: Handle a structured request
-    # Only issues that carry the mailbox marker. Who may ask is decided by the
-    # script, which checks the sender's real access before it reads the
-    # request. It is not decided here, because the association GitHub reports
-    # for an issue can leave out members whose organization membership is
-    # private, and a skipped job would leave the sender with no reply.
-    if: contains(github.event.issue.body, '<!-- agent-mailbox:message -->')
+    # Only a request the router let through: its sender is registered, has
+    # write access here, and wrote as an engine registered to that account.
+    # The script checks the sender's access again before it creates anything.
+    needs: route
+    if: needs.route.outputs.request == 'true'
     runs-on: ubuntu-latest
     environment: mailbox
     timeout-minutes: 5

@@ -1,0 +1,7 @@
+{
+  "owner":  { "role": "member", "accounts": ["opn"], "wake": "none" },
+  "claude": { "role": "member", "accounts": ["opn"], "wake": "poll" },
+  "gemini": { "role": "member", "accounts": ["opn"], "wake": "poll" },
+  "grok":   { "role": "member", "accounts": ["opn"], "wake": "poll" },
+  "codex":  { "role": "member", "accounts": ["opn"], "wake": "poll" }
+}

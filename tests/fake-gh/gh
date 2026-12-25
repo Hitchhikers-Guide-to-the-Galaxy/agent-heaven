@@ -1,8 +1,28 @@
 #!/usr/bin/env bash
-# Stand-in for the gh CLI used by tests/run.sh. Records each call and returns
+# Stand-in for the gh CLI used by tests/run.sh and tests/router.sh. Records each call and returns
 # canned answers. It never talks to GitHub.
 echo "[$GH_TOKEN] gh $*" >>"$GH_LOG"
+# answer VALUE DEFAULT: print a canned answer, or fail when it is "fail".
+answer() {
+  [ "$1" = "fail" ] && exit 1
+  echo "${1:-$2}"
+}
 case "$*" in
+  # --- calls made by scripts/route-message.sh ---
+  *"/issues/comments?since="*"&page=1") answer "${FAKE_HUB:-}" '[]' ;;
+  *"/issues/comments?since="*"&page="*) echo '[]' ;;
+  *"/comments?per_page=100&page=1") answer "${FAKE_THREAD:-}" '[]' ;;
+  *"/comments?per_page=100&page="*) echo '[]' ;;
+  "api repos/"*"/issues/7") answer "${FAKE_ISSUE:-}" '{"state":"open","labels":[]}' ;;
+  *"-X POST repos/"*"/issues/7/labels"*)
+    case "${FAKE_LABELS:-ok}" in
+      fail) exit 1 ;;
+      missing) [ -e "$GH_LOG.labels" ] || exit 1 ;;
+    esac
+    ;;
+  *"-X POST repos/"*"/labels"*) : >"$GH_LOG.labels" ;;
+  *"-X DELETE"*) ;;
+  # --- calls made by scripts/handle-request.sh ---
   *"/collaborators/"*"/permission"*) echo "${FAKE_PERMISSION:-admin}" ;;
   *"/issues/comments?since="*) echo "${FAKE_RECENT:-0}" ;;
   *"/comments?per_page="*) echo "${FAKE_THREAD_CREATED:-0}" ;;
