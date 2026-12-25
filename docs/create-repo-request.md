@@ -117,7 +117,18 @@ request is the account that opened the issue and the token the owner stored.
 
 ## Setup (owner)
 
-Under **Settings → Secrets and variables → Actions**:
+Secrets go in an environment, not in the repository's general secrets. A
+repository secret can be read by a workflow pushed on any branch, so anyone
+who can push here could read the token. An environment limited to the default
+branch closes that.
+
+1. **Settings → Environments → New environment**, named `mailbox`.
+2. Under **Deployment branches and tags**, choose **Selected branches and
+   tags** and add `main`.
+3. Add the secrets below under **Environment secrets**.
+
+Variables are optional and go under **Settings → Secrets and variables →
+Actions → Variables**.
 
 | Kind | Name | Purpose |
 | --- | --- | --- |

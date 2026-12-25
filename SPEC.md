@@ -283,6 +283,10 @@ that engine.
   and limits and the removal of `halted` can be tied to who did it.
 - `S7` A model run inside Actions never holds the repository-creation token
   or any token that can write.
+- `S8` Secrets are stored in an environment limited to the default branch,
+  not as general repository secrets. A general secret can be read by a
+  workflow pushed on any branch, so every engine that can push here could
+  read the token.
 
 Honest gap: until `S5` is set up and `S6` exists, engines act through the
 owner's account and its app installations, which can do more than write
@@ -301,8 +305,8 @@ phase before the previous gate passes.
 | Step | What | Done when |
 | --- | --- | --- |
 | `B1` | Decide `D1`: private or public. | Decided: public for now. |
-| `B2` | Protect the default branch; require the owner's review for `.github/`, `scripts/`, `agents*` (`S5`). | A direct push to the default branch is refused. |
-| `B3` | Store the secret `REPO_CREATOR_TOKEN` (fact `F10`). Set the variable `ALLOWED_OWNERS`. | The secret and variable are listed in settings. |
+| `B2` | Protect the default branch: changes only by pull request, the Offline checks must pass, no force pushes, and the rule applies to administrators too (`S5`). A required review by the owner is added in Phase 3, because until engines have their own credentials (`S6`) they open pull requests as the owner, who cannot review their own. | A direct push to the default branch is refused. |
+| `B3` | Create the environment `mailbox`, limit it to the default branch, and store the secret `REPO_CREATOR_TOKEN` in it (fact `F10`, rule `S8`). The variable `ALLOWED_OWNERS` is optional: without it only this repository's owner is allowed. | The secret is listed under the environment, not under the repository's general secrets. |
 
 **Phase 1: request desk live**
 
@@ -405,6 +409,7 @@ or an issue assignment; `Q5` it will check `halted` and the kill switch;
 Owner's decisions: `D1` public for now; `D2` 3.
 
 Other changes: `R6` is done (`B4`); a Checks workflow runs the offline
-checks on every push; fact `F11` added.
+checks on every push; fact `F11` added; rule `S8` added and `B2`, `B3`
+rewritten to match it.
 
 **0.1, 25 December 2026.** First draft.

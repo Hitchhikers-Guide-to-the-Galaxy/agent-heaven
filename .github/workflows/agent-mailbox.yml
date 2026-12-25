@@ -11,6 +11,10 @@ name: Agent mailbox
 #
 # Every rule that matters (who may ask, what may be created, where, how often)
 # is enforced in scripts/handle-request.sh, not in a prompt.
+#
+# The jobs run in the "mailbox" environment. Store the secrets there, and limit
+# that environment to the default branch, so that a workflow pushed on any
+# other branch cannot read them.
 
 on:
   issues:
@@ -45,6 +49,7 @@ jobs:
     # private, and a skipped job would leave the sender with no reply.
     if: contains(github.event.issue.body, '<!-- agent-mailbox:message -->')
     runs-on: ubuntu-latest
+    environment: mailbox
     timeout-minutes: 5
     permissions:
       contents: read
@@ -70,6 +75,7 @@ jobs:
     needs: direct
     if: needs.direct.outputs.needs_claude == 'true'
     runs-on: ubuntu-latest
+    environment: mailbox
     timeout-minutes: 10
     permissions:
       contents: read
@@ -137,6 +143,7 @@ jobs:
     # Runs even when Claude's job failed, so the sender always gets a reply.
     if: always() && needs.direct.outputs.needs_claude == 'true'
     runs-on: ubuntu-latest
+    environment: mailbox
     timeout-minutes: 5
     permissions:
       contents: read
