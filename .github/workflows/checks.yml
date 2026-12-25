@@ -1,10 +1,12 @@
 name: Checks
 
-# Runs the offline checks on every push. Nothing here talks to GitHub's API or
-# uses a secret.
+# Runs the offline checks on every push, and on every pull request so that one
+# opened from a fork can show the required check. Nothing here talks to
+# GitHub's API or uses a secret.
 
 on:
   push:
+  pull_request:
 
 permissions:
   contents: read
