@@ -5,6 +5,7 @@ echo "[$GH_TOKEN] gh $*" >>"$GH_LOG"
 case "$*" in
   *"/collaborators/"*"/permission"*) echo "${FAKE_PERMISSION:-admin}" ;;
   *"/issues/comments?since="*) echo "${FAKE_RECENT:-0}" ;;
+  *"/comments?per_page="*) echo "${FAKE_THREAD_CREATED:-0}" ;;
   "api user --jq .login") echo "octo" ;;
   *"-X POST user/repos"* | *"-X POST orgs/"*)
     if [ "${FAKE_CREATE:-ok}" = "exists" ]; then

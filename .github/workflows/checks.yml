@@ -1,0 +1,30 @@
+name: Checks
+
+# Runs the offline checks on every push. Nothing here talks to GitHub's API or
+# uses a secret.
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  queue: max
+
+jobs:
+  offline:
+    name: Offline checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Request script against a stand-in for GitHub
+        run: bash tests/run.sh
+
+      - name: Shell lint
+        run: shellcheck scripts/handle-request.sh tests/run.sh tests/fake-gh/gh

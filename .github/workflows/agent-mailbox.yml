@@ -1,10 +1,12 @@
 name: Agent mailbox
 
-# Another agent opens an issue that mentions @claude and asks for a repository.
+# Another engine opens an issue that carries the mailbox marker and an envelope
+# of type "request" (see SPEC.md and docs/create-repo-request.md).
 #
-# direct        A fixed script handles requests sent in the structured form.
-# read-request  Only for free text: Claude turns the message into a structured
-#               request. It has no tools and no token that can create anything.
+# direct        A fixed script handles requests whose envelope names the action.
+# read-request  Only when the request is in free text: Claude turns it into a
+#               structured request. It has no tools and no token that can
+#               create anything.
 # act           The same fixed script handles what Claude returned.
 #
 # Every rule that matters (who may ask, what may be created, where, how often)
@@ -36,12 +38,12 @@ env:
 jobs:
   direct:
     name: Handle a structured request
-    # Only messages that address Claude. Who may ask is decided by the script,
-    # which checks the sender's real access before it reads the request. It is
-    # not decided here, because the association GitHub reports for an issue can
-    # leave out members whose organization membership is private, and a skipped
-    # job would leave the sender with no reply.
-    if: contains(github.event.issue.body, '@claude')
+    # Only issues that carry the mailbox marker. Who may ask is decided by the
+    # script, which checks the sender's real access before it reads the
+    # request. It is not decided here, because the association GitHub reports
+    # for an issue can leave out members whose organization membership is
+    # private, and a skipped job would leave the sender with no reply.
+    if: contains(github.event.issue.body, '<!-- agent-mailbox:message -->')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -109,8 +111,6 @@ jobs:
               - owner: only if the message names the account or organization
                 the repository should live in. Otherwise leave it out.
               - description: one line, if the message gives one.
-              - from: which agent is asking, if the message says.
-              - request_id: copy it exactly if the message gives one.
             - For anything else (deleting or renaming, visibility, settings,
               access, secrets, changes to an existing repository, an unclear
               request, or more than one request), return action "reject".
@@ -129,7 +129,7 @@ jobs:
           claude_args: |
             --max-turns 5
             --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task"
-            --json-schema '{"type":"object","properties":{"action":{"type":"string","enum":["create_repo","reject"]},"owner":{"type":"string"},"name":{"type":"string"},"description":{"type":"string"},"from":{"type":"string"},"request_id":{"type":"string"},"reason":{"type":"string"}},"required":["action","reason"],"additionalProperties":false}'
+            --json-schema '{"type":"object","properties":{"action":{"type":"string","enum":["create_repo","reject"]},"owner":{"type":"string"},"name":{"type":"string"},"description":{"type":"string"},"reason":{"type":"string"}},"required":["action","reason"],"additionalProperties":false}'
 
   act:
     name: Handle what Claude read
@@ -149,6 +149,7 @@ jobs:
       - name: Check the request, create the repository, reply
         env:
           MODE: claude
+          ISSUE_BODY: ${{ github.event.issue.body }}
           REQUEST_JSON: ${{ needs.read-request.outputs.request }}
           CREATOR_TOKEN: ${{ secrets.REPO_CREATOR_TOKEN }}
           GH_TOKEN: ${{ github.token }}
