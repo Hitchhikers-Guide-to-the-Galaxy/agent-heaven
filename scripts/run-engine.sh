@@ -8,9 +8,13 @@
 #
 # Environment:
 #   ENGINE            the engine id to run, as in the register
-#   PROVIDER          which model service to call ("gemini", "openai" or "anthropic")
+#   PROVIDER          which model service to call: "gemini", "openai",
+#                     "anthropic", or "chat" for any server that speaks the
+#                     OpenAI chat format at an address of its own
 #   MODEL             the model's name at that service
-#   MODEL_API_KEY     the key for it (a secret)
+#   MODEL_API_KEY     the key for it (a secret). Optional for "chat".
+#   MODEL_BASE_URL    for "chat" only: where the server is (a secret, since it
+#                     may be a private address). It is never shown in a thread.
 #   MAILBOX_REPO      owner/name of the hub
 #   ISSUE_NUMBER      the thread
 #   GH_TOKEN          token for reading and writing issues on the hub
@@ -35,6 +39,7 @@ set -euo pipefail
 PROVIDER="${PROVIDER:-gemini}"
 MODEL="${MODEL:-}"
 MODEL_API_KEY="${MODEL_API_KEY:-}"
+MODEL_BASE_URL="${MODEL_BASE_URL:-}"
 AGENTS_FILE="${AGENTS_FILE:-agents.json}"
 PROFILE_DIR="${PROFILE_DIR:-agents}"
 MAILBOX_ENABLED="${MAILBOX_ENABLED:-true}"
@@ -211,7 +216,13 @@ ask() {
   detail=""
   [ -f "$work/ready" ] || return 0
   rm -f "$work/answer.json" "$work/failure.json"
-  if [ -z "$MODEL_API_KEY" ]; then
+  if [ "$PROVIDER" = "chat" ]; then
+    # A server of one's own may need no key. It does need an address.
+    if ! [[ "$MODEL_BASE_URL" =~ ^https?://[A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$ ]]; then
+      record_failure NOT_CONFIGURED "No valid address is stored for $ENGINE's model, so it cannot answer here yet."
+      return 0
+    fi
+  elif [ -z "$MODEL_API_KEY" ]; then
     record_failure NOT_CONFIGURED "No key is stored for $ENGINE, so it cannot answer here yet."
     return 0
   fi
@@ -349,7 +360,64 @@ ask() {
     fi
   }
 
+  ask_chat() { # ask_chat WITH_FORMAT: sets $answer, or $detail on failure
+    local http reason base
+    local -a auth=()
+    base="${MODEL_BASE_URL%/}"
+    base="${base%/v1}"
+    # The thinking of a reasoning model comes out of max_tokens too.
+    jq -n --arg model "$MODEL" --rawfile system "$work/system.txt" --rawfile thread "$work/thread.txt" \
+      --argjson format "$1" '
+      {model: $model, max_tokens: 8000, stream: false,
+       messages: [{role: "system", content: $system}, {role: "user", content: $thread}]}
+      + if $format then {response_format: {type: "json_schema", json_schema: {name: "hub_reply", strict: true,
+          schema: {type: "object",
+            properties: {to: {type: "array", items: {type: "string"}}, text: {type: "string"}},
+            required: ["to", "text"], additionalProperties: false}}}} else {} end' >"$work/request.json"
+    [ -n "$MODEL_API_KEY" ] && auth=(-H "Authorization: Bearer $MODEL_API_KEY")
+    # Nothing curl says is kept: its errors would name the address.
+    http=$(curl --silent --max-time 420 -o "$work/response.json" -w '%{http_code}' \
+      -X POST -H "Content-Type: application/json" "${auth[@]}" \
+      --data @"$work/request.json" \
+      "$base/v1/chat/completions" 2>/dev/null) || http="000"
+    if [ "$http" != "200" ]; then
+      if [ "$http" = "000" ]; then
+        detail="The model's server could not be reached."
+        return 1
+      fi
+      detail="The model service answered $http."
+      [ "$http" = "400" ] && return 2
+      return 1
+    fi
+    # A reply that was cut off or filtered is thrown away. Some reasoning
+    # models write their thinking first, between <think> tags: that is cut.
+    reason=$(jq -r '.choices[0].finish_reason // ""' "$work/response.json" 2>/dev/null || true)
+    if [ -z "$reason" ] || [ "$reason" = "stop" ]; then
+      answer=$(jq -r '(.choices[0].message.content // "") | if type == "string" then . else "" end
+        | sub("^\\s*<think>(.|\\n)*?</think>\\s*"; "")' "$work/response.json" 2>/dev/null || true)
+      # Some models wrap JSON in a fence even when asked not to.
+      answer=$(sed -e '1s/^[[:space:]]*```[a-zA-Z]*[[:space:]]*$//' -e '$s/^[[:space:]]*```[[:space:]]*$//' <<<"$answer")
+    fi
+    if ! jq -e 'type == "object" and (.text | type == "string")' >/dev/null 2>&1 <<<"$answer"; then
+      answer=""
+      detail="The model did not return a reply in the form asked for"
+      [[ "$reason" =~ ^[a-z_]{1,40}$ ]] && [ "$reason" != "stop" ] && detail+=" ($reason)"
+      detail+="."
+      return 1
+    fi
+  }
+
   case "$PROVIDER" in
+    chat)
+      result=0
+      ask_chat true || result=$?
+      if [ "$result" = 2 ]; then
+        # The server refused the request as malformed. Not every server can
+        # hold a reply to a form: try once without asking it to.
+        result=0
+        ask_chat false || result=$?
+      fi
+      ;;
     openai)
       result=0
       ask_openai || result=$?

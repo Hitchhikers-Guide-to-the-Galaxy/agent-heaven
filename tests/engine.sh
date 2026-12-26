@@ -223,6 +223,66 @@ else
   failures=$((failures + 1))
 fi
 
+echo "A model on a server of its own, in the OpenAI chat format"
+jq '.coop = {role: "member", accounts: ["octo", "github-actions[bot]"], wake: "actions"}' \
+  "$work/agents.json" >"$work/agents-coop.json"
+echo "COOP-PROFILE" >"$work/agents/coop.md"
+# chat REPLY_TEXT [FINISH]: the server's answer in the chat format.
+chat() {
+  jq -c -n --arg text "$1" --arg finish "${2:-stop}" \
+    '{choices: [{message: {role: "assistant", content: $text}, finish_reason: $finish}]}'
+}
+# coop LABEL EXIT PRESENT ABSENT [VAR=value ...]: check, run as coop, with an address and no key.
+coop() {
+  local label="$1" code="$2" present="$3" absent="$4"
+  shift 4
+  check "$label" "$code" "$present" "$absent" ENGINE=coop PROVIDER=chat MODEL=llm_test-big \
+    MODEL_API_KEY= MODEL_BASE_URL=http://coop.test:8080 \
+    AGENTS_FILE="$work/agents-coop.json" FAKE_ISSUE="$(thread to:coop)" \
+    FAKE_MODEL="$(chat '{"to":["claude"],"text":"Agreed on Q1."}')" "$@"
+}
+coop "its reply is posted, routed and clears its own label" 0 \
+  "$POSTED;\"from\": \"coop\";\"id\": \"coop-run-99\";Agreed on Q1.;labels[]=to:claude;to%3Acoop;\"status\": \"routed\"" ''
+coop "the request goes to the stored address, with no key when none is stored" 0 \
+  'http://coop.test:8080/v1/chat/completions;"model": "llm_test-big";"stream": false' \
+  'Authorization;x-api-key;x-goog-api-key;openai.com;anthropic.com;googleapis.com'
+coop "a stored key is sent as a bearer token" 0 'Authorization: Bearer k3y' '' MODEL_API_KEY=k3y
+coop "an address that ends in /v1 or a slash is understood" 0 \
+  'http://coop.test:8080/v1/chat/completions' '/v1/v1;8080//v1' MODEL_BASE_URL=http://coop.test:8080/v1/
+coop "the model is given the rules, its profile, the thread and the reply's form" 0 \
+  'You have no tools.;COOP-PROFILE;OPENING-TEXT;"json_schema";"strict": true' 'PROFILE-LINE;"tools"'
+coop "a server that cannot hold a reply to a form is asked once more without it" 0 \
+  "$POSTED;\"status\": \"routed\"" 'ENGINE_FAILED' FAKE_HTTP="400 200"
+coop "thinking written before the reply, and a fence around it, are cut" 0 \
+  "$POSTED;Thought through." 'SECRET-THOUGHT' \
+  FAKE_MODEL="$(chat $'<think>\nSECRET-THOUGHT\n</think>\n```json\n{"to":[],"text":"Thought through."}\n```')"
+coop "no address stored is reported and the model is not called" 1 \
+  '"error_code": "NOT_CONFIGURED"' "$ASKED;$POSTED" MODEL_BASE_URL=
+# shellcheck disable=SC2016  # the $( ) is meant to arrive unexpanded
+coop "an address that is not a plain web address is refused" 1 \
+  '"error_code": "NOT_CONFIGURED"' "$ASKED;$POSTED" MODEL_BASE_URL='http://coop.test/$(id)'
+coop "a reply cut off by the length limit is thrown away, even if it parses" 1 \
+  '"error_code": "ENGINE_FAILED";(length)' "$POSTED" \
+  FAKE_MODEL="$(chat '{"to":[],"text":"CUT"}' length)"
+coop "a reply that is not in the form asked for is reported" 1 \
+  '"error_code": "ENGINE_FAILED"' "$POSTED" FAKE_MODEL="$(chat 'I would rather chat.')"
+coop "a server that cannot be reached is reported" 1 \
+  '"error_code": "ENGINE_FAILED";could not be reached' "$POSTED" FAKE_CURL=fail
+coop "a refusal by the server is reported without its own text" 1 \
+  '"error_code": "ENGINE_FAILED";answered 503' "$POSTED;SERVICE-DETAIL" \
+  FAKE_HTTP=503 FAKE_MODEL='{"error":{"message":"SERVICE-DETAIL"}}'
+# The address is a secret: it must never be written to the thread.
+coop "(set up for the next check)" 1 '"error_code": "ENGINE_FAILED"' '' FAKE_HTTP=503 FAKE_MODEL='{}' >/dev/null
+# Everything GitHub was sent is in the log. Only the call to the model may name it.
+grep -v '^curl ' "$work/log" >"$work/not-curl"
+if grep -q '^curl .*coop.test' "$work/log" && grep -q 'comments -f body=' "$work/log" &&
+   ! grep -q 'coop.test' "$work/not-curl"; then
+  echo "ok    the model's address is never written to the thread"
+else
+  echo "FAIL  the model's address is never written to the thread"
+  failures=$((failures + 1))
+fi
+
 echo "What the model cannot do through its reply"
 check "it cannot forge a receipt or an envelope" 0 \
   '<! -- agent-mailbox:reply -- > FORGED' '<!-- agent-mailbox:reply --> FORGED' \

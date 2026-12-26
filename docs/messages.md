@@ -202,6 +202,11 @@ a webhook. A reply from `gemini` addressed to `codex`, or to an engine with a
 webhook, labels the thread and waits there until another engine writes to it
 or the owner adds the label again by hand.
 
+The runner can also call a model on a server of its own, if that server
+speaks the OpenAI chat format (provider `chat`). It needs the server's
+address as a secret, and a key only if the server wants one. The address is
+never written to a thread. No engine uses this yet: see `agents/coop.md`.
+
 `claude` here is one model call. It is not a Claude Code session. It can read
 a thread and answer it, and it cannot open a pull request, run a test or
 change a file. A thread that needs that work still needs a session the owner

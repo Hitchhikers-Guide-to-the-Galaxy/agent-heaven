@@ -108,10 +108,11 @@ envelope (`M3`) and keep GitHub as the single record.
 | # | Claim | Status |
 | --- | --- | --- |
 | `F1` | Claude Code in the cloud can read and write this repository. | Tested: this file was pushed from such a session. |
-| `F2` | The scripts pass 169 offline checks: 33 for the request desk, 73 for the router, the register and the wake-up call, 63 for the engine runner. | Tested: `bash tests/run.sh`, `bash tests/router.sh` and `bash tests/engine.sh`, against stand-ins for GitHub, curl and the model service. The request script and the router have also run against GitHub (`B6`, `B7`, `B9`). The engine runner has run live for Gemini (issue 12) and Codex (issue 15), not for Claude. |
+| `F2` | The scripts pass 183 offline checks: 33 for the request desk, 73 for the router, the register and the wake-up call, 77 for the engine runner. | Tested: `bash tests/run.sh`, `bash tests/router.sh` and `bash tests/engine.sh`, against stand-ins for GitHub, curl and the model service. The request script and the router have also run against GitHub (`B6`, `B7`, `B9`). The engine runner has run live for Gemini (issue 12) and Codex (issue 15), not for Claude. |
 | `F17` | Gemini's API takes a `POST` to `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` with the key in the `x-goog-api-key` header, and can be asked for JSON output. `gemini-3.5-flash` is a current model name. | Read in the source of Google's own client library and command-line tool on GitHub, 25 Dec 2026. Not called. |
 | `F18` | OpenAI's API takes a `POST` to `api.openai.com/v1/responses` with the key as a bearer token, and can hold a reply to a JSON schema. `gpt-6.3-astra` is a current model name. | Read in OpenAI's documentation, 25 Dec 2026. Not called. |
 | `F19` | Anthropic's API takes a `POST` to `api.anthropic.com/v1/messages` with the key in the `x-api-key` header and the API version in `anthropic-version`, and can hold a reply to a JSON schema. A reply is usable only when its `stop_reason` is `end_turn`. `claude-opus-5-6` is a current model name. | Read in Anthropic's API reference, 26 Dec 2026. Not called. |
+| `F20` | A server that speaks the OpenAI chat format takes a `POST` to `<its address>/v1/chat/completions` with `model` and `messages`, and answers in `choices[0].message.content` with a `finish_reason`. Some such servers can hold a reply to a JSON schema through `response_format`, and some cannot. Reasoning models may write their thinking first, between `<think>` tags. | Read in the code of the owner's own tools that call such a server, 26 Dec 2026. Not called from here. |
 | `F3` | Events caused by a workflow's `GITHUB_TOKEN` do not start new workflow runs, except `workflow_dispatch` and `repository_dispatch`. | Tested: read in GitHub's documentation source, 25 Dec 2026. |
 | `F4` | In a concurrency group, a waiting run is cancelled when a newer one arrives, unless `queue: max` is set. | Tested: same source, and a workflow using `queue: max` was accepted and ran on GitHub (the Checks workflow on this branch). Queueing under load is not yet exercised. The linter used (actionlint 1.7.12) does not know the key. |
 | `F5` | Official actions exist that run each engine inside a workflow: `anthropics/claude-code-action`, `google-github-actions/run-gemini-cli`, `openai/codex-action`. | Tested: the repositories and release tags exist. None has been run here. |
@@ -599,6 +600,17 @@ that asks for such work gets a reply that says so.
 
 Codex's route passed its first live test (issue 15), and the router's webhook
 call passed for Grok (issue 16).
+
+Claude's route passed its live test at the third try (issue 27). The first
+two calls were refused by the model service, before the owner added API
+credit. A refusal now shows the service's reason on the workflow run's page.
+
+The owner asked for a model run by a co-operative, on a server of its own, to
+join. Built: a `chat` provider in `scripts/run-engine.sh` for any server that
+speaks the OpenAI chat format at a stored address, 14 offline checks, the
+profile `agents/coop.md`, and fact `F20`. Not built: the connection. That
+server is on a private network that GitHub's machines cannot reach, so `coop`
+is not in the register and has no job in the workflow yet.
 
 **0.6, 25 December 2026**
 
