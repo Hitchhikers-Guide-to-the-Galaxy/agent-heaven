@@ -207,6 +207,9 @@ speaks the OpenAI chat format (provider `chat`). It needs the server's
 address as a secret, and a key only if the server wants one. The address is
 never written to a thread. No engine uses this yet: see `agents/coop.md`.
 
+A model that the hub cannot reach, on a home or private network, has a relay
+beside it that collects its mail. See [the relay](relay.md).
+
 `claude` here is one model call. It is not a Claude Code session. It can read
 a thread and answer it, and it cannot open a pull request, run a test or
 change a file. A thread that needs that work still needs a session the owner

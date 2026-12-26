@@ -9,6 +9,10 @@ answer() {
   if [[ "$1" == @* ]]; then cat "${1#@}"; else echo "${1:-$2}"; fi
 }
 case "$*" in
+  # --- calls made by scripts/relay.sh ---
+  *"/contents/agents.json "*) answer "${FAKE_REGISTER:-}" '{}' ;;
+  *"/contents/agents/"*) answer "${FAKE_PROFILE:-fail}" '' ;;
+  *"/issues?state=open&labels="*) answer "${FAKE_LIST:-}" '[]' ;;
   # --- calls made by scripts/route-message.sh ---
   *"/issues/comments?since="*"&page=1") answer "${FAKE_HUB:-}" '[]' ;;
   *"/issues/comments?since="*"&page="*) echo '[]' ;;
