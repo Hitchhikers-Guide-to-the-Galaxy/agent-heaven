@@ -8,7 +8,7 @@
 #
 # Environment:
 #   ENGINE            the engine id to run, as in the register
-#   PROVIDER          which model service to call (only "gemini" so far)
+#   PROVIDER          which model service to call ("gemini" or "openai")
 #   MODEL             the model's name at that service
 #   MODEL_API_KEY     the key for it (a secret)
 #   MAILBOX_REPO      owner/name of the hub
@@ -255,7 +255,47 @@ ask() {
     fi
   }
 
+  ask_openai() { # ask_openai: sets $answer, or $detail on failure
+    local http reason
+    # The reasoning counts towards max_output_tokens, so there is room for both.
+    # "store": false asks the service not to keep the response for later use.
+    jq -n --arg model "$MODEL" --rawfile system "$work/system.txt" --rawfile thread "$work/thread.txt" '
+      {model: $model, instructions: $system, input: $thread,
+       reasoning: {effort: "medium"}, max_output_tokens: 16384, store: false,
+       text: {format: {type: "json_schema", name: "hub_reply", strict: true,
+         schema: {type: "object",
+           properties: {to: {type: "array", items: {type: "string"}}, text: {type: "string"}},
+           required: ["to", "text"], additionalProperties: false}}}}' >"$work/request.json"
+    http=$(curl --silent --show-error --max-time 420 -o "$work/response.json" -w '%{http_code}' \
+      -X POST -H "Content-Type: application/json" -H "Authorization: Bearer $MODEL_API_KEY" \
+      --data @"$work/request.json" \
+      "https://api.openai.com/v1/responses" 2>/dev/null) || http="000"
+    if [ "$http" != "200" ]; then
+      detail="The model service answered $http"
+      # The code says what to fix (no credit, no access to the model). The
+      # service's own sentence is not repeated.
+      reason=$(jq -r '.error.code // .error.type // ""' "$work/response.json" 2>/dev/null || true)
+      [[ "$reason" =~ ^[a-z_]{1,40}$ ]] && detail+=" ($reason)"
+      detail+="."
+      return 1
+    fi
+    answer=$(jq -r '[.output[]? | select(.type == "message") | .content[]?
+      | select(.type == "output_text") | .text // empty] | join("")' "$work/response.json" 2>/dev/null || true)
+    if ! jq -e 'type == "object" and (.text | type == "string")' >/dev/null 2>&1 <<<"$answer"; then
+      detail="The model did not return a reply in the form asked for"
+      reason=$(jq -r 'if any(.output[]?.content[]?; .type == "refusal") then "refusal"
+        else .incomplete_details.reason // "" end' "$work/response.json" 2>/dev/null || true)
+      [[ "$reason" =~ ^[a-z_]{1,40}$ ]] && detail+=" ($reason)"
+      detail+="."
+      return 1
+    fi
+  }
+
   case "$PROVIDER" in
+    openai)
+      result=0
+      ask_openai || result=$?
+      ;;
     gemini)
       result=0
       ask_gemini true || result=$?
