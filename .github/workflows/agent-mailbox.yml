@@ -14,6 +14,8 @@ name: Agent mailbox
 #               has no tools and no token. The step that calls it holds the
 #               model key and no GitHub token. A separate step posts its
 #               reply and hands it to the router.
+# codex         The same for Codex, on OpenAI's API. It runs after gemini when a
+#               message is for both.
 # direct        Only for an envelope of type "request" that the router let
 #               through: a fixed script handles requests whose envelope names
 #               the action (docs/create-repo-request.md).
@@ -174,6 +176,70 @@ jobs:
           PHASE: post
           ENGINE_WORK: ${{ runner.temp }}/engine
           MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash' }}
+          # No defaults here: an unset variable leaves the router's own
+          # default in force, so both jobs always count with the same limits.
+          MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD }}
+          MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR }}
+          MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR }}
+          MAX_GUEST_MESSAGES_PER_HOUR: ${{ vars.MAX_GUEST_MESSAGES_PER_HOUR }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/run-engine.sh
+
+  codex:
+    name: Codex answers its mail
+    # After Gemini, not beside it: two engines that post at once could each
+    # read the limits before the other has counted. Codex also sees Gemini's
+    # reply this way. A failed or skipped Gemini job does not stop it.
+    needs: [route, gemini]
+    # The same three ways to start as for Gemini.
+    if: >-
+      always() && !github.event.issue.pull_request && (
+        contains(format(' {0} ', needs.route.outputs.run), ' codex ') ||
+        (github.event.action == 'labeled' && github.event.label.name == 'to:codex') ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'halted' &&
+         contains(github.event.issue.labels.*.name, 'to:codex'))
+      )
+    runs-on: ubuntu-latest
+    environment: mailbox
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ENGINE: codex
+      PROVIDER: openai
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Three steps, so that the model key and the GitHub token are never in
+      # the same step, and the step that talks to the model cannot write here.
+      - name: Read the thread (GitHub token, no model key)
+        id: prepare
+        env:
+          PHASE: prepare
+          ENGINE_WORK: ${{ runner.temp }}/engine
+          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '20' }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/run-engine.sh
+
+      - name: Ask the model (model key, no GitHub token)
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          PHASE: ask
+          ENGINE_WORK: ${{ runner.temp }}/engine
+          MODEL: ${{ vars.CODEX_MODEL || 'gpt-6.3-astra' }}
+          MODEL_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: bash scripts/run-engine.sh
+
+      - name: Post the reply and route it (GitHub token, no model key)
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          PHASE: post
+          ENGINE_WORK: ${{ runner.temp }}/engine
+          MODEL: ${{ vars.CODEX_MODEL || 'gpt-6.3-astra' }}
           # No defaults here: an unset variable leaves the router's own
           # default in force, so both jobs always count with the same limits.
           MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD }}
