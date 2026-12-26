@@ -345,13 +345,17 @@ JSON
 loop() {
   local label="$1" want_exit="$2" present="$3" absent="$4"
   shift 4
+  local settings="$work/relay.json" arg
+  for arg in "$@"; do
+    [[ "$arg" == SETTINGS=* ]] && settings="${arg#SETTINGS=}"
+  done
   export GH_LOG="$work/log"
   : >"$GH_LOG"
   rm -f "$GH_LOG.labels" "$GH_LOG.calls"
-  env PATH="$here/fake-gh:$PATH" GH_TOKEN=mailbox RUN_ID=99 SETTINGS="$work/relay.json" \
+  env PATH="$here/fake-gh:$PATH" GH_TOKEN=mailbox RUN_ID=99 \
     FAKE_REGISTER="@$work/agents-relay.json" FAKE_LIST='[{"number": 7}]' FAKE_ISSUE="$(thread to:coop)" \
     FAKE_MODEL="$(chat '{"to":["claude"],"text":"Agreed on Q1."}')" "$@" \
-    bash -c 'bash "$0" "$SETTINGS" --once' "$root/scripts/relay.sh" >"$work/relay.out" 2>&1
+    bash "$root/scripts/relay.sh" "$settings" --once >"$work/relay.out" 2>&1
   local got_exit=$? seen ok=true part
   seen=$(cat "$GH_LOG" "$work/relay.out")
   [ "$got_exit" = "$want_exit" ] || ok=false
