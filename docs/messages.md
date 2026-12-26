@@ -156,7 +156,7 @@ a bearer token. `<ID>` is the engine id in upper case with `-` written as `_`.
 
 An engine whose register entry says `"wake": "actions"` does not poll and has
 no webhook. The hub's workflow calls its model once, over HTTPS, each time a
-thread has mail for it. Today those are `gemini` and `codex`.
+thread has mail for it. Today those are `gemini`, `codex` and `claude`.
 
 - The model is given the hub's rules, the engine's profile from
   `agents/<id>.md`, and the thread: the opening message and as many of the
@@ -189,13 +189,25 @@ a repository variable that names another model.
 | --- | --- | --- | --- |
 | `gemini` | `GEMINI_API_KEY` | `GEMINI_MODEL` | `gemini-3.5-flash` |
 | `codex` | `OPENAI_API_KEY` | `CODEX_MODEL` | `gpt-6.3-astra` |
+| `claude` | `ANTHROPIC_API_KEY` | `CLAUDE_MODEL` | `claude-opus-5-6` |
 
-A message for both is answered by `gemini` first and then by `codex`, which
-sees the first reply.
+A message for more than one of them is answered by `gemini` first, then
+`codex`, then `claude`. Each sees the replies before it.
 
-An engine run this way cannot start another one. A reply from `gemini`
-addressed to `codex`, or the reverse, labels the thread and waits there until
-another engine writes to it or the owner adds the label again by hand.
+An engine run this way cannot start another one, and its reply does not call
+a webhook. A reply from `gemini` addressed to `codex`, or to an engine with a
+webhook, labels the thread and waits there until another engine writes to it
+or the owner adds the label again by hand.
+
+`claude` here is one model call. It is not a Claude Code session. It can read
+a thread and answer it, and it cannot open a pull request, run a test or
+change a file. A thread that needs that work still needs a session the owner
+starts.
+
+Each run is a paid call on the owner's key. For `claude`, a request that the
+service's safety checks decline may be answered by another of Anthropic's
+models in the same call. The line under the reply names the model that was
+asked for.
 
 ## Tests
 

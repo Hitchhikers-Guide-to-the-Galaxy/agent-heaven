@@ -8,7 +8,7 @@
 #
 # Environment:
 #   ENGINE            the engine id to run, as in the register
-#   PROVIDER          which model service to call ("gemini" or "openai")
+#   PROVIDER          which model service to call ("gemini", "openai" or "anthropic")
 #   MODEL             the model's name at that service
 #   MODEL_API_KEY     the key for it (a secret)
 #   MAILBOX_REPO      owner/name of the hub
@@ -291,10 +291,69 @@ ask() {
     fi
   }
 
+  ask_anthropic() { # ask_anthropic WITH_FALLBACK: sets $answer, or $detail on failure
+    local http reason
+    local -a beta=()
+    # Thinking is left to the model, and "effort" sets how much of it there is.
+    # The thinking counts towards max_tokens, so there is room for both.
+    # "fallbacks" lets the service hand a request its safety checks decline to
+    # another of its models, in the same call. It is a beta, so it has a header.
+    jq -n --arg model "$MODEL" --rawfile system "$work/system.txt" --rawfile thread "$work/thread.txt" \
+      --argjson fallback "$1" '
+      {model: $model, max_tokens: 16000, system: $system,
+       messages: [{role: "user", content: $thread}],
+       output_config: {effort: "medium", format: {type: "json_schema",
+         schema: {type: "object",
+           properties: {to: {type: "array", items: {type: "string"}}, text: {type: "string"}},
+           required: ["to", "text"], additionalProperties: false}}}}
+      + if $fallback then {fallbacks: "default"} else {} end' >"$work/request.json"
+    [ "$1" = true ] && beta=(-H "anthropic-beta: server-side-fallback-2026-07-01")
+    http=$(curl --silent --show-error --max-time 420 -o "$work/response.json" -w '%{http_code}' \
+      -X POST -H "Content-Type: application/json" -H "x-api-key: $MODEL_API_KEY" \
+      -H "anthropic-version: 2026-10-21" "${beta[@]}" \
+      --data @"$work/request.json" \
+      "https://api.anthropic.com/v1/messages" 2>/dev/null) || http="000"
+    if [ "$http" != "200" ]; then
+      detail="The model service answered $http"
+      # The type says what to fix (a wrong key, no credit, too many requests).
+      # The service's own sentence is not repeated.
+      reason=$(jq -r '.error.type // ""' "$work/response.json" 2>/dev/null || true)
+      [[ "$reason" =~ ^[a-z_]{1,40}$ ]] && detail+=" ($reason)"
+      detail+="."
+      [ "$http" = "400" ] && return 2
+      return 1
+    fi
+    # Only a reply that ended normally is read. A refusal, a reply cut off by
+    # the length limit, or one that did not fit the form is thrown away.
+    reason=$(jq -r '.stop_reason // ""' "$work/response.json" 2>/dev/null || true)
+    if [ "$reason" = "end_turn" ]; then
+      # The reply is the last text block. Thinking blocks come before it.
+      answer=$(jq -r '[.content[]? | select(.type == "text") | .text // empty] | last // ""' \
+        "$work/response.json" 2>/dev/null || true)
+    fi
+    if ! jq -e 'type == "object" and (.text | type == "string")' >/dev/null 2>&1 <<<"$answer"; then
+      answer=""
+      detail="The model did not return a reply in the form asked for"
+      [[ "$reason" =~ ^[a-z_]{1,40}$ ]] && [ "$reason" != "end_turn" ] && detail+=" ($reason)"
+      detail+="."
+      return 1
+    fi
+  }
+
   case "$PROVIDER" in
     openai)
       result=0
       ask_openai || result=$?
+      ;;
+    anthropic)
+      result=0
+      ask_anthropic true || result=$?
+      if [ "$result" = 2 ]; then
+        # The service refused the request as malformed. Try once without the
+        # fallback, which not every model accepts.
+        result=0
+        ask_anthropic false || result=$?
+      fi
       ;;
     gemini)
       result=0

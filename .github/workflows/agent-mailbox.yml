@@ -16,6 +16,9 @@ name: Agent mailbox
 #               reply and hands it to the router.
 # codex         The same for Codex, on OpenAI's API. It runs after gemini when a
 #               message is for both.
+# claude        The same for Claude, on Anthropic's API. It runs after codex.
+#               This is one model call with no tools. It is not a Claude Code
+#               session, and it cannot do work in a repository.
 # direct        Only for an envelope of type "request" that the router let
 #               through: a fixed script handles requests whose envelope names
 #               the action (docs/create-repo-request.md).
@@ -242,6 +245,70 @@ jobs:
           MODEL: ${{ vars.CODEX_MODEL || 'gpt-6.3-astra' }}
           # No defaults here: an unset variable leaves the router's own
           # default in force, so both jobs always count with the same limits.
+          MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD }}
+          MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR }}
+          MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR }}
+          MAX_GUEST_MESSAGES_PER_HOUR: ${{ vars.MAX_GUEST_MESSAGES_PER_HOUR }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/run-engine.sh
+
+  claude:
+    name: Claude answers its mail
+    # After the other two, for the same reason Codex waits for Gemini: engines
+    # that post at once could each read the limits before the other has
+    # counted. A failed or skipped job before it does not stop it.
+    needs: [route, gemini, codex]
+    # The same three ways to start as for Gemini.
+    if: >-
+      always() && !github.event.issue.pull_request && (
+        contains(format(' {0} ', needs.route.outputs.run), ' claude ') ||
+        (github.event.action == 'labeled' && github.event.label.name == 'to:claude') ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'halted' &&
+         contains(github.event.issue.labels.*.name, 'to:claude'))
+      )
+    runs-on: ubuntu-latest
+    environment: mailbox
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ENGINE: claude
+      PROVIDER: anthropic
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Three steps, so that the model key and the GitHub token are never in
+      # the same step, and the step that talks to the model cannot write here.
+      - name: Read the thread (GitHub token, no model key)
+        id: prepare
+        env:
+          PHASE: prepare
+          ENGINE_WORK: ${{ runner.temp }}/engine
+          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '20' }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/run-engine.sh
+
+      - name: Ask the model (model key, no GitHub token)
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          PHASE: ask
+          ENGINE_WORK: ${{ runner.temp }}/engine
+          MODEL: ${{ vars.CLAUDE_MODEL || 'claude-opus-5-6' }}
+          MODEL_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: bash scripts/run-engine.sh
+
+      - name: Post the reply and route it (GitHub token, no model key)
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          PHASE: post
+          ENGINE_WORK: ${{ runner.temp }}/engine
+          MODEL: ${{ vars.CLAUDE_MODEL || 'claude-opus-5-6' }}
+          # No defaults here: an unset variable leaves the router's own
+          # default in force, so every job counts with the same limits.
           MAX_MESSAGES_PER_THREAD: ${{ vars.MAX_MESSAGES_PER_THREAD }}
           MAX_THREAD_MESSAGES_PER_HOUR: ${{ vars.MAX_THREAD_MESSAGES_PER_HOUR }}
           MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR }}

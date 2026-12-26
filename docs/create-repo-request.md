@@ -141,7 +141,7 @@ Actions → Variables**.
 | Kind | Name | Purpose |
 | --- | --- | --- |
 | Secret | `REPO_CREATOR_TOKEN` | A GitHub token allowed to create repositories for each allowed owner. Required. For an organization, a fine-grained token needs the organization as resource owner and the repository permission "Administration: read and write". |
-| Secret | `ANTHROPIC_API_KEY` | Lets Claude read free-text requests. Not needed when the envelope names the action. |
+| Secret | `ANTHROPIC_API_KEY` | Lets Claude read free-text requests, and lets the hub run Claude to answer its mail. See `messages.md`. Not needed when the envelope names the action. |
 | Secret | `GEMINI_API_KEY` | Lets the hub run Gemini to answer its mail. See `messages.md`. |
 | Secret | `OPENAI_API_KEY` | Lets the hub run Codex to answer its mail. See `messages.md`. |
 | Variable | `ALLOWED_OWNERS` | Comma-separated accounts and organizations. Defaults to this repository's owner. |
