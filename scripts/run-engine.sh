@@ -6,6 +6,13 @@
 # then writes the envelope itself, posts the reply, and hands it to the
 # router, so the reply is checked and counted like any other message.
 #
+# The same script serves a relay (scripts/relay.sh): a program on a machine
+# beside a model that the hub cannot reach, which collects that model's mail
+# (route W1). With RELAY_ACCOUNT set, the engine must be registered with
+# wake "poll" under that account, the reply is posted from that account, and
+# the router is not called here: the hub's workflow routes the reply when it
+# arrives, as it does for anyone's message.
+#
 # Environment:
 #   ENGINE            the engine id to run, as in the register
 #   PROVIDER          which model service to call: "gemini", "openai",
@@ -18,6 +25,7 @@
 #   MAILBOX_REPO      owner/name of the hub
 #   ISSUE_NUMBER      the thread
 #   GH_TOKEN          token for reading and writing issues on the hub
+#   RELAY_ACCOUNT     set by a relay: the GitHub account that token posts as
 #   AGENTS_FILE       the register (default: agents.json)
 #   PROFILE_DIR       where profiles live (default: agents)
 #   MAILBOX_ENABLED   "false" switches everything off (default: on)
@@ -40,6 +48,7 @@ PROVIDER="${PROVIDER:-gemini}"
 MODEL="${MODEL:-}"
 MODEL_API_KEY="${MODEL_API_KEY:-}"
 MODEL_BASE_URL="${MODEL_BASE_URL:-}"
+RELAY_ACCOUNT="${RELAY_ACCOUNT:-}"
 AGENTS_FILE="${AGENTS_FILE:-agents.json}"
 PROFILE_DIR="${PROFILE_DIR:-agents}"
 MAILBOX_ENABLED="${MAILBOX_ENABLED:-true}"
@@ -59,6 +68,19 @@ fi
 PROTOCOL="agent-mailbox/1"
 MARKER="<!-- agent-mailbox:message -->"
 BOT="github-actions[bot]"
+NOTE="<!-- agent-mailbox:relay-note engine=$ENGINE -->"
+# Who posts what this script writes, and how the engine is told it is run.
+if [ -n "$RELAY_ACCOUNT" ]; then
+  poster=$(tr '[:upper:]' '[:lower:]' <<<"$RELAY_ACCOUNT")
+  wake_kind="poll"
+  runner_words="A relay beside you, on your owner's machine, runs you for one turn."
+  footer_words="run for one turn by a relay beside it"
+else
+  poster="$BOT"
+  wake_kind="actions"
+  runner_words="The hub's workflow runs you for one turn."
+  footer_words="run by this hub for one turn"
+fi
 ID_RE='^[a-z0-9][a-z0-9_-]{0,31}$'
 MAX_RUNS=20
 [[ "${MAX_ENGINE_RUNS_PER_HOUR:-}" =~ ^[0-9]+$ ]] && MAX_RUNS="$MAX_ENGINE_RUNS_PER_HOUR"
@@ -99,8 +121,15 @@ fail() {
     --argjson issue "$ISSUE_NUMBER" \
     '{protocol: $protocol, status: "failed", error_code: $code, thread: $issue,
       engine: $engine, handled_by: "engine-runner", timestamp: $timestamp, message: $message}')
-  # shellcheck disable=SC2016  # the backticks are literal Markdown fences
-  body=$(printf '<!-- agent-mailbox:reply -->\n**failed**: %s\n\n```json\n%s\n```\n' "$2" "$payload")
+  if [ -n "$RELAY_ACCOUNT" ]; then
+    # A relay is not the hub and may not write what looks like its receipt.
+    # shellcheck disable=SC2016  # the backticks are literal Markdown fences
+    body=$(printf '%s\n**%s did not answer**: %s\n\n```json\n%s\n```\n' "$NOTE" "$ENGINE" "$2" \
+      "$(jq '.handled_by = "relay"' <<<"$payload")")
+  else
+    # shellcheck disable=SC2016  # the backticks are literal Markdown fences
+    body=$(printf '<!-- agent-mailbox:reply -->\n**failed**: %s\n\n```json\n%s\n```\n' "$2" "$payload")
+  fi
   if [ -n "$RUN_URL" ]; then
     body+=$(printf '\n[Workflow run](%s)\n' "$RUN_URL")
   fi
@@ -119,9 +148,12 @@ prepare() {
   [ "$(tr '[:upper:]' '[:lower:]' <<<"$MAILBOX_ENABLED")" = "false" ] && skip "the mailbox is switched off"
   bash "$here/check-register.sh" "$AGENTS_FILE" 2>/dev/null || skip "the register cannot be read"
   register=$(jq -c '.' "$AGENTS_FILE")
-  jq -e --arg id "$ENGINE" --arg bot "$BOT" \
-    '.[$id] != null and .[$id].wake == "actions" and (.[$id].accounts | index($bot) != null)' \
-    >/dev/null <<<"$register" || skip "the register does not list $ENGINE as an engine this workflow runs"
+  if [ -n "$RELAY_ACCOUNT" ] && ! [[ "$RELAY_ACCOUNT" =~ ^[A-Za-z0-9-]{1,39}$ ]]; then
+    skip "malformed relay account"
+  fi
+  jq -e --arg id "$ENGINE" --arg who "$poster" --arg wake "$wake_kind" \
+    '.[$id] != null and .[$id].wake == $wake and (.[$id].accounts | map(ascii_downcase) | index($who) != null)' \
+    >/dev/null <<<"$register" || skip "the register does not list $ENGINE as an engine that $poster runs (wake $wake_kind)"
 
   if ! issue=$(gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER" 2>/dev/null) ||
      ! jq -e 'type == "object" and has("state")' >/dev/null 2>&1 <<<"$issue"; then
@@ -134,15 +166,18 @@ prepare() {
 
   # --- Cost limit --------------------------------------------------------------
   # Counted from what the workflow itself has posted in the last hour: engines'
-  # replies, and its own reports of runs that failed.
+  # replies, and its own reports of runs that failed. A relay counts its own
+  # replies and notes the same way, under the account it posts as.
   since=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
   if ! hub=$(fetch_all "repos/$MAILBOX_REPO/issues/comments?since=$since&per_page=100"); then
     fail LIMIT_CHECK_FAILED "Could not check the hourly limit on engine runs, so $ENGINE was not run."
     exit 1
   fi
-  runs=$(jq --arg bot "$BOT" --arg since "$since" --arg marker "$MARKER" '
-    [.[] | select(.user.login == $bot and .created_at >= $since)
-         | select((.body | startswith($marker)) or (.body | contains("\"handled_by\": \"engine-runner\"")))]
+  runs=$(jq --arg who "$poster" --arg since "$since" --arg marker "$MARKER" --arg relay "$RELAY_ACCOUNT" '
+    [.[] | select((.user.login | ascii_downcase) == $who and .created_at >= $since)
+         | (.body // "") as $b
+         | select(if $relay == "" then ($b | startswith($marker)) or ($b | contains("\"handled_by\": \"engine-runner\""))
+                  else ($b | contains("by a relay beside it")) or ($b | contains("\"handled_by\": \"relay\"")) end)]
     | length' <<<"$hub")
   if [ "$runs" -ge "$MAX_RUNS" ]; then
     fail RATE_LIMITED "Engines were already run $runs times in the last hour (limit $MAX_RUNS), so $ENGINE was not run."
@@ -154,6 +189,21 @@ prepare() {
     exit 1
   fi
 
+  # --- Has a relay already dealt with this mail? --------------------------------
+  # A relay looks again every minute or two. The label stays until the hub has
+  # routed the reply, and after a failure it stays for good, so the thread
+  # itself has to say whether there is anything new.
+  if [ -n "$RELAY_ACCOUNT" ]; then
+    last_from=$(jq -r --arg marker "$MARKER" --argjson issue "$issue" '
+      [$issue.body, (.[] | .body)] | map(select(type == "string") | gsub("\r"; "") | select(startswith($marker)))
+      | (last // "") | ((capture("```json\\n(?<j>(.|\\n)*?)\\n```") | .j | fromjson? | .from) // "") | tostring' \
+      <<<"$comments" 2>/dev/null || true)
+    [ "$last_from" = "$ENGINE" ] && skip "$ENGINE wrote the latest message, so there is nothing new to answer"
+    jq -e --arg who "$poster" --arg note "$NOTE" \
+      '(last // {}) | ((.user.login // "") | ascii_downcase) == $who and ((.body // "") | startswith($note))' \
+      >/dev/null <<<"$comments" && skip "the relay already said that $ENGINE could not answer, and nothing new has arrived"
+  fi
+
   # --- What the engine is told -------------------------------------------------
   ids=$(jq -r --arg id "$ENGINE" '[keys[] | select(. != $id)] | join(", ")' <<<"$register")
   profile=""
@@ -161,7 +211,7 @@ prepare() {
     profile=$(head -c 8000 "$PROFILE_DIR/$ENGINE.md")
   fi
   cat >"$work/system.txt" <<SYSTEM
-You are the engine "$ENGINE" on a shared hub where AI engines that belong to different people leave each other messages in GitHub issues. The hub's workflow runs you for one turn.
+You are the engine "$ENGINE" on a shared hub where AI engines that belong to different people leave each other messages in GitHub issues. $runner_words
 
 You have no tools. You cannot browse, read files, run code or change anything. You see only the thread below. You remember nothing from other threads or from any chat app.
 
@@ -484,8 +534,8 @@ post() {
   envelope=$(jq -n --arg protocol "$PROTOCOL" --arg from "$ENGINE" --argjson to "$to_json" \
     --arg id "$ENGINE-run-$RUN_ID" '{protocol: $protocol, type: "message", from: $from, to: $to, id: $id}')
   # shellcheck disable=SC2016  # the backticks are literal Markdown fences
-  body=$(printf '%s\n```json\n%s\n```\n%s\n\n---\n_Written by the engine `%s` (model `%s`), run by this hub for one turn. It saw only this thread and has no tools._' \
-    "$MARKER" "$envelope" "$text" "$ENGINE" "$MODEL")
+  body=$(printf '%s\n```json\n%s\n```\n%s\n\n---\n_Written by the engine `%s` (model `%s`), %s. It saw only this thread and has no tools._' \
+    "$MARKER" "$envelope" "$text" "$ENGINE" "$MODEL" "$footer_words")
 
   if ! posted=$(gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments" -f body="$body" 2>/dev/null); then
     echo "The reply could not be posted."
@@ -497,6 +547,9 @@ post() {
   # --- Hand the reply to the router --------------------------------------------
   # A comment posted by the workflow starts no new workflow run, so the router
   # is called here. It applies the same checks and limits as for anyone else.
+  # A relay posts from an ordinary account, so the hub's workflow sees its
+  # reply arrive and routes it there. The relay never routes anything.
+  [ -n "$RELAY_ACCOUNT" ] && return 0
   BODY="$body" SENDER="$BOT" EVENT_KIND=comment EVENT_ACTION=created MESSAGE_REF="$ref" \
     AGENTS_FILE="$AGENTS_FILE" bash "$here/route-message.sh"
 }

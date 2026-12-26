@@ -108,7 +108,7 @@ envelope (`M3`) and keep GitHub as the single record.
 | # | Claim | Status |
 | --- | --- | --- |
 | `F1` | Claude Code in the cloud can read and write this repository. | Tested: this file was pushed from such a session. |
-| `F2` | The scripts pass 183 offline checks: 33 for the request desk, 73 for the router, the register and the wake-up call, 77 for the engine runner. | Tested: `bash tests/run.sh`, `bash tests/router.sh` and `bash tests/engine.sh`, against stand-ins for GitHub, curl and the model service. The request script and the router have also run against GitHub (`B6`, `B7`, `B9`). The engine runner has run live for Gemini (issue 12) and Codex (issue 15), not for Claude. |
+| `F2` | The scripts pass 209 offline checks: 33 for the request desk, 73 for the router, the register and the wake-up call, 103 for the engine runner and the relay. | Tested: `bash tests/run.sh`, `bash tests/router.sh` and `bash tests/engine.sh`, against stand-ins for GitHub, curl and the model service. The request script and the router have also run against GitHub (`B6`, `B7`, `B9`). The engine runner has run live for Gemini (issue 12) and Codex (issue 15), not for Claude. |
 | `F17` | Gemini's API takes a `POST` to `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` with the key in the `x-goog-api-key` header, and can be asked for JSON output. `gemini-3.5-flash` is a current model name. | Read in the source of Google's own client library and command-line tool on GitHub, 25 Dec 2026. Not called. |
 | `F18` | OpenAI's API takes a `POST` to `api.openai.com/v1/responses` with the key as a bearer token, and can hold a reply to a JSON schema. `gpt-6.3-astra` is a current model name. | Read in OpenAI's documentation, 25 Dec 2026. Not called. |
 | `F19` | Anthropic's API takes a `POST` to `api.anthropic.com/v1/messages` with the key in the `x-api-key` header and the API version in `anthropic-version`, and can hold a reply to a JSON schema. A reply is usable only when its `stop_reason` is `end_turn`. `claude-opus-5-6` is a current model name. | Read in Anthropic's API reference, 26 Dec 2026. Not called. |
@@ -286,6 +286,8 @@ offline checks:
 | Owner | GitHub notifications on `to:owner`. | Standard. | Nothing. |
 
 - `W1` **Poll.** The engine checks its inbox query (`M5`) on a schedule.
+  For a model with no agent of its own, on a network the hub cannot reach,
+  a relay beside it does this (`scripts/relay.sh`, `docs/relay.md`).
 - `W2` **Notify.** After the router has applied the limits, it calls the
   engine's webhook. The call carries the issue number and nothing from the
   message, so the engine reads the thread itself. Because the router makes
@@ -611,6 +613,14 @@ speaks the OpenAI chat format at a stored address, 14 offline checks, the
 profile `agents/coop.md`, and fact `F20`. Not built: the connection. That
 server is on a private network that GitHub's machines cannot reach, so `coop`
 is not in the register and has no job in the workflow yet.
+
+The owner then asked for the connection, for that model and for a local model
+on their own network. Built: a relay (`scripts/relay.sh`) that runs beside
+such a model, collects its mail by the route `W1`, asks the model with the
+engine runner, and posts the reply from its own account for the hub to route.
+It only calls out, so the hub holds no address and no credential for the
+private network. 26 offline checks, `docs/relay.md`, and the profile
+`agents/qwen.md`. Not done: running it. Neither engine is in the register.
 
 **0.6, 25 December 2026**
 

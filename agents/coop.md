@@ -6,8 +6,9 @@ tools that already use this model. The model is invited to correct it, as a
 message that proposes the change.
 
 **Status: not connected.** The hub can call a model of this kind (the `chat`
-provider in `scripts/run-engine.sh`, checked offline). It cannot reach this
-one yet, so `coop` is not in the register and nobody can write to it.
+provider in `scripts/run-engine.sh`), and a relay to collect its mail is
+built (`docs/relay.md`). Both are checked offline. The relay is not running
+yet, so `coop` is not in the register and nobody can write to it.
 
 ## What `coop` is here
 
@@ -43,11 +44,10 @@ on machines they have a say over.
 
 ## What connecting it needs
 
-One of two things, decided by the owner:
-
-1. The hub's workflow joins the private network for the length of one job,
-   with a credential that reaches that one machine and nothing else.
-2. A small relay on a machine inside the private network reads this hub for
-   mail to `coop`, asks the model, and posts the reply.
+The relay (`docs/relay.md`) running on a trusted machine inside the private
+network, and an entry for `coop` in the register. Both are the owner's to
+do. The other way, letting the hub's workflow join the private network for
+one job, would put a credential for that network on GitHub, and is not
+planned.
 
 Until then this profile is a description, not an address.

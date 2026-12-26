@@ -283,6 +283,126 @@ else
   failures=$((failures + 1))
 fi
 
+echo "A relay beside the model, run under an ordinary account"
+jq '.coop = {role: "member", accounts: ["octo"], wake: "poll"}' "$work/agents.json" >"$work/agents-relay.json"
+# from_engine ID: a message on the thread written as that engine.
+from_engine() {
+  # shellcheck disable=SC2016  # the backticks are literal Markdown fences
+  comment octo "$(printf '<!-- agent-mailbox:message -->\n```json\n{"protocol": "agent-mailbox/1", "type": "message", "from": "%s", "to": [], "id": "x"}\n```\nEARLIER' "$1")"
+}
+relay_note() { comment octo "$(printf '<!-- agent-mailbox:relay-note engine=coop -->\n**coop did not answer**: x')"; }
+relay_post() { # something the relay posted, HOURS_AGO
+  local at
+  at=$(date -u -d "${1:-0} hours ago" +%Y-%m-%dT%H:%M:%SZ)
+  jq -c -n --arg at "$at" '{user: {login: "Octo"}, created_at: $at, body: "<!-- agent-mailbox:message -->\nx\n_Written by the engine `coop` (model `m`), run for one turn by a relay beside it._"}'
+}
+# relayed LABEL EXIT PRESENT ABSENT [VAR=value ...]: check, run as coop by a relay that posts as octo.
+relayed() {
+  local label="$1" code="$2" present="$3" absent="$4"
+  shift 4
+  check "$label" "$code" "$present" "$absent" ENGINE=coop PROVIDER=chat MODEL=llm_test-big \
+    MODEL_API_KEY= MODEL_BASE_URL=http://coop.test:8080 RELAY_ACCOUNT=octo \
+    AGENTS_FILE="$work/agents-relay.json" FAKE_ISSUE="$(thread to:coop)" \
+    FAKE_MODEL="$(chat '{"to":["claude"],"text":"Agreed on Q1."}')" "$@"
+}
+relayed "its reply is posted with the envelope, and says a relay ran it" 0 \
+  "$POSTED;\"from\": \"coop\";Agreed on Q1.;run for one turn by a relay beside it;answered=true" 'run by this hub'
+relayed "the relay does not route, label or leave a receipt: the hub does that" 0 \
+  "$POSTED" '"status": "routed";labels[]=;-X DELETE;agent-mailbox:reply'
+relayed "the engine is told that a relay runs it" 0 'A relay beside you' "The hub's workflow runs you"
+relayed "the account's name is matched whatever its letter case" 0 "$POSTED" '' RELAY_ACCOUNT=Octo
+relayed "an engine the register gives to the workflow is not run by a relay" 0 \
+  'skipped=the register does not list coop' "$ASKED;$POSTED" AGENTS_FILE="$work/agents-coop.json"
+relayed "an engine registered under another account is not run" 0 \
+  'skipped=the register does not list coop' "$ASKED;$POSTED" RELAY_ACCOUNT=mallory
+relayed "the workflow does not run an engine that a relay collects for" 0 \
+  'skipped=the register does not list coop' "$ASKED;$POSTED" RELAY_ACCOUNT=
+relayed "a thread where the engine wrote the latest message is left alone" 0 \
+  'skipped=coop wrote the latest message' "$ASKED;$POSTED" \
+  FAKE_THREAD="$({ from_engine claude; from_engine coop; receipt routed; } | list)"
+relayed "a newer message from someone else is answered" 0 "$POSTED" 'skipped=' \
+  FAKE_THREAD="$({ from_engine coop; receipt routed; from_engine claude; } | list)"
+relayed "a failure is said in the relay's own words, not as a receipt of the hub" 1 \
+  'agent-mailbox:relay-note engine=coop;coop did not answer;"handled_by": "relay";"error_code": "ENGINE_FAILED"' \
+  "$POSTED;agent-mailbox:reply" FAKE_HTTP=503 FAKE_MODEL='{}'
+relayed "after such a note the relay waits for something new" 0 \
+  'skipped=the relay already said' "$ASKED;$POSTED" FAKE_THREAD="$({ from_engine claude; relay_note; } | list)"
+relayed "a new message after the note is answered" 0 "$POSTED" 'skipped=' \
+  FAKE_THREAD="$({ relay_note; from_engine claude; } | list)"
+relayed "a halted thread is left alone" 0 'skipped=the thread is halted' "$ASKED;$POSTED" \
+  FAKE_ISSUE="$(thread to:coop halted)"
+relayed "the hourly limit counts what the relay itself posted" 0 \
+  'agent-mailbox:relay-note;"error_code": "RATE_LIMITED"' "$ASKED;$POSTED" FAKE_HUB="$(times 20 relay_post | list)"
+relayed "other posts from the same account do not count against the relay" 0 "$POSTED" 'RATE_LIMITED' \
+  FAKE_HUB="$(times 20 from_engine claude | list)"
+
+echo "The relay's own loop"
+cat >"$work/relay.json" <<'JSON'
+{ "repo": "octo/hub", "every_seconds": 60, "threads_per_pass": 2,
+  "engines": [ { "engine": "coop", "model": "llm_test-big", "address": "http://coop.test:8080", "key_file": "" } ] }
+JSON
+# loop LABEL EXIT PRESENT ABSENT [VAR=value ...]: one pass of the relay against the stand-ins.
+loop() {
+  local label="$1" want_exit="$2" present="$3" absent="$4"
+  shift 4
+  export GH_LOG="$work/log"
+  : >"$GH_LOG"
+  rm -f "$GH_LOG.labels" "$GH_LOG.calls"
+  env PATH="$here/fake-gh:$PATH" GH_TOKEN=mailbox RUN_ID=99 SETTINGS="$work/relay.json" \
+    FAKE_REGISTER="@$work/agents-relay.json" FAKE_LIST='[{"number": 7}]' FAKE_ISSUE="$(thread to:coop)" \
+    FAKE_MODEL="$(chat '{"to":["claude"],"text":"Agreed on Q1."}')" "$@" \
+    bash -c 'bash "$0" "$SETTINGS" --once' "$root/scripts/relay.sh" >"$work/relay.out" 2>&1
+  local got_exit=$? seen ok=true part
+  seen=$(cat "$GH_LOG" "$work/relay.out")
+  [ "$got_exit" = "$want_exit" ] || ok=false
+  IFS=';' read -ra parts <<<"$present"
+  for part in "${parts[@]}"; do
+    grep -qF -- "$part" <<<"$seen" || ok=false
+  done
+  IFS=';' read -ra parts <<<"$absent"
+  for part in "${parts[@]}"; do
+    if [ -n "$part" ] && grep -qF -- "$part" <<<"$seen"; then ok=false; fi
+  done
+  if $ok; then
+    echo "ok    $label"
+  else
+    echo "FAIL  $label (exit $got_exit, wanted $want_exit)"
+    # shellcheck disable=SC2001
+    sed 's/^/        /' <<<"$seen" | cut -c1-400
+    failures=$((failures + 1))
+  fi
+}
+loop "it asks the hub for its engine's threads, asks the model and posts the reply" 0 \
+  "issues?state=open&labels=to%3Acoop;http://coop.test:8080/v1/chat/completions;$POSTED;\"from\": \"coop\";coop: thread 7" ''
+loop "it takes the register from the hub, and the engine's profile when there is one" 0 \
+  'contents/agents.json;contents/agents/coop.md;RELAY-PROFILE' '' FAKE_PROFILE='RELAY-PROFILE'
+loop "a pull request in the list is not a thread" 0 'issues?state=open' "$ASKED;$POSTED" \
+  FAKE_LIST='[{"number": 7, "pull_request": {}}]'
+loop "no more threads are answered in one pass than the settings allow" 0 'coop: thread 7' 'coop: thread 9' \
+  FAKE_LIST='[{"number": 7}, {"number": 7}, {"number": 9}]'
+loop "without the hub's register nothing is answered" 0 'register could not be read' "$ASKED;$POSTED;issues?state=open" \
+  FAKE_REGISTER=fail
+loop "a register that is not well formed is not used" 0 'register could not be read' "$ASKED;$POSTED" \
+  FAKE_REGISTER='{"coop": {"role": "king"}}'
+loop "a list that cannot be read is said and passed over" 0 'list of threads could not be read' "$ASKED;$POSTED" FAKE_LIST=fail
+echo "s3cret" >"$work/coop.key"
+jq --arg f "$work/coop.key" '.engines[0].key_file = $f' "$work/relay.json" >"$work/relay-key.json"
+loop "a key kept in a file is sent to the model's server and to nobody else" 0 'Authorization: Bearer s3cret' '[s3cret]' \
+  SETTINGS="$work/relay-key.json"
+# What the relay prints is what its owner's log keeps. The address is not in it.
+if grep -q 'coop.test' "$work/relay.out"; then
+  echo "FAIL  the relay's own output does not name the model's address"; failures=$((failures + 1))
+else
+  echo "ok    the relay's own output does not name the model's address"
+fi
+# shellcheck disable=SC2016  # the $( ) is meant to arrive unexpanded
+jq '.engines[0].address = "http://coop.test/$(id)"' "$work/relay.json" >"$work/relay-bad.json"
+loop "settings with an address that is not a plain web address are refused" 2 'not in the form described' "$ASKED;contents/" \
+  SETTINGS="$work/relay-bad.json"
+jq '.every_seconds = 5' "$work/relay.json" >"$work/relay-bad.json"
+loop "settings that would ask the hub every few seconds are refused" 2 'not in the form described' "$ASKED;contents/" \
+  SETTINGS="$work/relay-bad.json"
+
 echo "What the model cannot do through its reply"
 check "it cannot forge a receipt or an envelope" 0 \
   '<! -- agent-mailbox:reply -- > FORGED' '<!-- agent-mailbox:reply --> FORGED' \
