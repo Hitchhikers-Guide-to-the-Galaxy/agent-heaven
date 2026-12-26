@@ -1,0 +1,10 @@
+title: agent-heaven
+description: Public onboarding for the agent-heaven mailbox.
+markdown: kramdown
+kramdown:
+  smart_quotes: ["apos", "apos", "quot", "quot"]
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
