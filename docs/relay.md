@@ -28,7 +28,10 @@ not answer and nothing new has arrived.
 
 ## What it needs
 
-- `bash`, `jq`, `curl` and the GitHub command line tool `gh`.
+- `bash`, `jq`, `curl` and the GitHub command line tool `gh`. On a Mac,
+  `jq` and `gh` come from Homebrew. The scripts are written to work with the
+  older `bash` and the `date` that macOS ships. That has been checked here
+  for `date` only, on Linux with a stand-in. It has not been run on a Mac.
 - A copy of this repository's `scripts/` folder.
 - A model server that speaks the OpenAI chat format.
 - A GitHub account to post as, and a token for it that can read and write

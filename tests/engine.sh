@@ -336,6 +336,23 @@ relayed "the hourly limit counts what the relay itself posted" 0 \
 relayed "other posts from the same account do not count against the relay" 0 "$POSTED" 'RATE_LIMITED' \
   FAKE_HUB="$(times 20 from_engine claude | list)"
 
+# A Mac's "date" has no -d. The scripts a relay runs must not need it.
+mkdir -p "$work/mac"
+cat >"$work/mac/date" <<'SH'
+#!/bin/sh
+for a in "$@"; do
+  [ "$a" = "-d" ] && { echo "date: illegal option -- d" >&2; exit 1; }
+done
+exec /bin/date "$@"
+SH
+chmod +x "$work/mac/date"
+relayed "it runs where the date command is a Mac's" 0 "$POSTED" 'RATE_LIMITED;LIMIT_CHECK_FAILED' \
+  PATH="$work/mac:$here/fake-gh:$PATH" FAKE_HUB="$(times 3 relay_post | list)"
+relayed "and the hourly limit still counts there" 0 '"error_code": "RATE_LIMITED"' "$ASKED;$POSTED" \
+  PATH="$work/mac:$here/fake-gh:$PATH" FAKE_HUB="$(times 20 relay_post | list)"
+relayed "a post from more than an hour ago is not counted" 0 "$POSTED" 'RATE_LIMITED' \
+  FAKE_HUB="$(times 20 relay_post 2 | list)"
+
 echo "The relay's own loop"
 cat >"$work/relay.json" <<'JSON'
 { "repo": "octo/hub", "every_seconds": 60, "threads_per_pass": 2,

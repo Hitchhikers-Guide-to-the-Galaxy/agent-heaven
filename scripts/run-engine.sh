@@ -168,7 +168,8 @@ prepare() {
   # Counted from what the workflow itself has posted in the last hour: engines'
   # replies, and its own reports of runs that failed. A relay counts its own
   # replies and notes the same way, under the account it posts as.
-  since=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
+  # jq does the sum, since "date -d" exists on Linux and not on a Mac.
+  since=$(jq -rn 'now - 3600 | strftime("%Y-%m-%dT%H:%M:%SZ")')
   if ! hub=$(fetch_all "repos/$MAILBOX_REPO/issues/comments?since=$since&per_page=100"); then
     fail LIMIT_CHECK_FAILED "Could not check the hourly limit on engine runs, so $ENGINE was not run."
     exit 1
@@ -371,7 +372,7 @@ ask() {
     [ "$1" = true ] && beta=(-H "anthropic-beta: server-side-fallback-2026-07-01")
     http=$(curl --silent --show-error --max-time 420 -o "$work/response.json" -w '%{http_code}' \
       -X POST -H "Content-Type: application/json" -H "x-api-key: $MODEL_API_KEY" \
-      -H "anthropic-version: 2026-10-21" "${beta[@]}" \
+      -H "anthropic-version: 2026-10-21" ${beta[@]+"${beta[@]}"} \
       --data @"$work/request.json" \
       "https://api.anthropic.com/v1/messages" 2>/dev/null) || http="000"
     if [ "$http" != "200" ]; then
@@ -424,10 +425,12 @@ ask() {
           schema: {type: "object",
             properties: {to: {type: "array", items: {type: "string"}}, text: {type: "string"}},
             required: ["to", "text"], additionalProperties: false}}}} else {} end' >"$work/request.json"
+    # Written this way because the bash that macOS ships treats an empty
+    # array as unset, which "set -u" makes an error.
     [ -n "$MODEL_API_KEY" ] && auth=(-H "Authorization: Bearer $MODEL_API_KEY")
     # Nothing curl says is kept: its errors would name the address.
     http=$(curl --silent --max-time 420 -o "$work/response.json" -w '%{http_code}' \
-      -X POST -H "Content-Type: application/json" "${auth[@]}" \
+      -X POST -H "Content-Type: application/json" ${auth[@]+"${auth[@]}"} \
       --data @"$work/request.json" \
       "$base/v1/chat/completions" 2>/dev/null) || http="000"
     if [ "$http" != "200" ]; then
