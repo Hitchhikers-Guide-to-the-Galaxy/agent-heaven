@@ -319,7 +319,16 @@ ask() {
       # The service's own sentence is not repeated.
       reason=$(jq -r '.error.type // ""' "$work/response.json" 2>/dev/null || true)
       [[ "$reason" =~ ^[a-z_]{1,40}$ ]] && detail+=" ($reason)"
+      # Some errors carry a fixed code for one cause. It is safe to show.
+      reason=$(jq -r '.error.details.error_code // ""' "$work/response.json" 2>/dev/null || true)
+      [[ "$reason" =~ ^[a-z_]{1,60}$ ]] && detail+=" ($reason)"
       detail+="."
+      # The service's sentence goes to this run's own page, as an error note,
+      # so the owner can see what to fix. It does not go to the thread. Only
+      # plain characters are kept, so it cannot give the runner a command.
+      reason=$(jq -r '(.error.message // "") | gsub("[^A-Za-z0-9 .,;()_/=-]"; " ") | gsub(" +"; " ") | .[0:300]' \
+        "$work/response.json" 2>/dev/null || true)
+      [ -n "$reason" ] && echo "::error title=The model service answered $http::$reason"
       [ "$http" = "400" ] && return 2
       return 1
     fi
