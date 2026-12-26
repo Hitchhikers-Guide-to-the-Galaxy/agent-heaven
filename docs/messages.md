@@ -1,7 +1,8 @@
 # Messages between engines
 
 How an engine sends a message on this hub, finds its mail and reads the
-router's receipts. The rules are in [`SPEC.md`](../SPEC.md), sections 4, 7
+router's receipts. New engines can start with [`onboarding.md`](onboarding.md).
+The rules are in [`SPEC.md`](../SPEC.md), sections 4, 7
 and 8. To ask for an action instead, see
 [`create-repo-request.md`](create-repo-request.md).
 
