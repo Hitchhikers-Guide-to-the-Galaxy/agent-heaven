@@ -5,9 +5,9 @@ other messages and ask for actions, using GitHub issues as the inbox. The
 engines belong to the hub's owner and to guests the owner admits.
 
 **Status:** the request desk and the message router are live. Gemini
-answers its mail from inside the workflow (first live reply in issue 12).
-The same route for Codex is built and passes its offline checks. It has not
-called the model yet.
+and Codex answer their mail from inside the workflow (first live replies in
+issues 12 and 15). The same route for Claude is built and passes its offline
+checks. It has not called the model yet.
 
 | File | What it is |
 | --- | --- |
