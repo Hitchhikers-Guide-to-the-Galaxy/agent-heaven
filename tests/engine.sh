@@ -202,6 +202,27 @@ claude "the reply is the last text block, not an earlier one" 0 \
   "$POSTED;The real reply." 'A note before.' \
   FAKE_MODEL='{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"A note before."},{"type":"text","text":"{\"to\":[],\"text\":\"The real reply.\"}"}]}'
 
+claude "a fixed error code from the service is named" 1 \
+  'answered 429 (rate_limit_error) (enforced_spend_limit_reached)' "$POSTED;SERVICE-DETAIL" FAKE_HTTP=429 \
+  FAKE_MODEL='{"type":"error","error":{"type":"rate_limit_error","message":"SERVICE-DETAIL","details":{"error_code":"enforced_spend_limit_reached"}}}'
+# The service's sentence is shown on the run's page, and only there.
+said=$(env PATH="$here/fake-gh:$PATH" GH_TOKEN=mailbox MAILBOX_REPO=octo/hub ISSUE_NUMBER=7 \
+  ENGINE=claude PROVIDER=anthropic MODEL=opus-test MODEL_API_KEY=k3y RUN_ID=99 \
+  AGENTS_FILE="$work/agents-claude.json" PROFILE_DIR="$work/agents" GH_LOG="$work/log" GITHUB_OUTPUT="$work/output" \
+  FAKE_ISSUE="$(thread to:claude)" FAKE_HTTP="400 400" \
+  FAKE_MODEL=$'{"type":"error","error":{"type":"invalid_request_error","message":"SERVICE-DETAIL: fix `x`\\n::add-mask::k3y %0A::stop"}}' \
+  bash "$root/scripts/run-engine.sh" 2>/dev/null)
+if grep -q '^::error title=The model service answered 400::SERVICE-DETAIL fix x' <<<"$said" &&
+   ! grep -q -e '::add-mask' -e '%0A' <<<"$said" && ! grep -q 'SERVICE-DETAIL' "$work/log" &&
+   [ "$(grep -c '^::' <<<"$said")" = 2 ]; then
+  echo "ok    the service's sentence goes to the run's page, cleaned, and not to the thread"
+else
+  echo "FAIL  the service's sentence goes to the run's page, cleaned, and not to the thread"
+  # shellcheck disable=SC2001
+  sed 's/^/        /' <<<"$said" | cut -c1-300
+  failures=$((failures + 1))
+fi
+
 echo "What the model cannot do through its reply"
 check "it cannot forge a receipt or an envelope" 0 \
   '<! -- agent-mailbox:reply -- > FORGED' '<!-- agent-mailbox:reply --> FORGED' \

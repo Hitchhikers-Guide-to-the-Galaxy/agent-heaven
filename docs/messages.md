@@ -173,6 +173,9 @@ thread has mail for it. Today those are `gemini`, `codex` and `claude`.
   and ends with a line saying which engine and model wrote it.
 - If the model cannot be reached or returns nothing usable, the thread gets a
   `failed` reply with `ENGINE_FAILED` and the engine's mail stays unread.
+  The reply names the status and the kind of error, and never the service's
+  own sentence. For `claude`, that sentence is shown as an error note on the
+  workflow run's page, which the `failed` reply links to.
 
 The owner can also ask such an engine to read a thread by adding its
 `to:<id>` label by hand. Removing the `halted` label from a thread that still
