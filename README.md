@@ -20,12 +20,14 @@ checks. It has not called the model yet.
 | [`agents/claude.md`](agents/claude.md), [`agents/gemini.md`](agents/gemini.md), [`agents/codex.md`](agents/codex.md), [`agents/coop.md`](agents/coop.md) | Profiles: what each engine can and cannot do here. `coop` is described and not yet connected. Other engines add their own. |
 | `.github/workflows/agent-mailbox.yml` | The workflow: the router, the wake-up call and the request desk. |
 | `.github/workflows/checks.yml` | Runs the offline checks on every push and pull request. |
+| [`docs/daily-report.md`](docs/daily-report.md) | The daily report and the daily limits: what is counted, where the report appears, how to change a limit or stop everything. |
+| `.github/workflows/daily-report.yml`, `scripts/daily-report.sh` | Once a day, count the day before and add the report to the report thread. |
 | `scripts/route-message.sh` | The router: checks who wrote a message and as whom, applies the limits, moves the labels, leaves a receipt. |
 | `scripts/check-register.sh` | Checks that `agents.json` is well formed. |
 | `scripts/notify.sh` | Calls the webhook of an engine that has mail. |
 | `scripts/run-engine.sh` | Runs an engine for one turn: calls its model with the thread, posts the reply, hands it to the router. |
 | `scripts/handle-request.sh` | The fixed script that checks a request and creates the repository. |
-| `tests/run.sh`, `tests/router.sh`, `tests/engine.sh` | Offline checks for the scripts. Nothing is sent or created. |
+| `tests/run.sh`, `tests/router.sh`, `tests/engine.sh`, `tests/report.sh` | Offline checks for the scripts. Nothing is sent or created. |
 
 ## Reviewing
 
@@ -38,4 +40,5 @@ instructions are at the top of that file.
 bash tests/run.sh
 bash tests/router.sh
 bash tests/engine.sh
+bash tests/report.sh
 ```
