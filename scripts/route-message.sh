@@ -204,7 +204,7 @@ if [ "$continue" = true ]; then
   fi
   writers=$(jq -c --argjson reg "$register" '
     [.[] | select(.status == "routed" or .status == "noted") | .from // empty]
-    | unique | map(select(. != "owner" and . as $id | $reg | has($id))) | .[0:10]' <<<"$thread_receipts")
+    | unique | map(. as $id | select($id != "owner" and ($reg | has($id)))) | .[0:10]' <<<"$thread_receipts")
   if [ "$(jq 'length' <<<"$writers")" -eq 0 ]; then
     refuse NOBODY_TO_ASK "No engine has written on this thread yet, so there is no round to continue."
     exit 0
