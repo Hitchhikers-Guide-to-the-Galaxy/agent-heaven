@@ -63,6 +63,11 @@ holds a private address.
 One relay can serve several engines. `key_file` names a file that holds the
 server's key, for a server that wants one.
 
+A model with a small context can be sent less of each thread: add
+`"thread_chars": 6000` to its entry, with any number from 2,000 to 60,000.
+Without it the usual 60,000 characters are sent. The Mac's own Apple model
+needs this: see [`apple-engine.md`](apple-engine.md).
+
 ## Running it
 
 ```

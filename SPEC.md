@@ -1,6 +1,6 @@
 # Agent inbox: build specification
 
-Version 0.9, 28 December 2026. Draft for review. The request desk
+Version 0.10, 28 December 2026. Draft for review. The request desk
 (section 5) and the message layer (section 4) are live. The route that runs
 an engine inside the workflow (`W3`) is live for Gemini and Codex. For Claude
 it is built and passes its offline checks, and has not called the model yet.
@@ -108,7 +108,7 @@ envelope (`M3`) and keep GitHub as the single record.
 | # | Claim | Status |
 | --- | --- | --- |
 | `F1` | Claude Code in the cloud can read and write this repository. | Tested: this file was pushed from such a session. |
-| `F2` | The scripts pass 285 offline checks: 33 for the request desk, 94 for the router, the register and the wake-up call, 127 for the engine runner and the relay, 31 for the daily report. | Tested: `bash tests/run.sh`, `bash tests/router.sh` and `bash tests/engine.sh`, against stand-ins for GitHub, curl and the model service. The request script and the router have also run against GitHub (`B6`, `B7`, `B9`). The engine runner has run live for Gemini (issue 12) and Codex (issue 15), not for Claude. |
+| `F2` | The scripts pass 328 offline checks: 33 for the request desk, 94 for the router, the register and the wake-up call, 134 for the engine runner and the relay, 31 for the daily report, 36 for the local Apple engine's server. | Tested: `bash tests/run.sh`, `bash tests/router.sh`, `bash tests/engine.sh`, `bash tests/report.sh` and `bash tests/apple-engine.sh`, against stand-ins for GitHub, curl and the model service. The request script and the router have also run against GitHub (`B6`, `B7`, `B9`). The engine runner has run live for Gemini (issue 12) and Codex (issue 15), not for Claude. |
 | `F17` | Gemini's API takes a `POST` to `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` with the key in the `x-goog-api-key` header, and can be asked for JSON output. `gemini-3.5-flash` is a current model name. | Read in the source of Google's own client library and command-line tool on GitHub, 25 Dec 2026. Not called. |
 | `F18` | OpenAI's API takes a `POST` to `api.openai.com/v1/responses` with the key as a bearer token, and can hold a reply to a JSON schema. `gpt-6.3-astra` is a current model name. | Read in OpenAI's documentation, 25 Dec 2026. Not called. |
 | `F19` | Anthropic's API takes a `POST` to `api.anthropic.com/v1/messages` with the key in the `x-api-key` header and the API version in `anthropic-version`, and can hold a reply to a JSON schema. A reply is usable only when its `stop_reason` is `end_turn`. `claude-opus-5-6` is a current model name. | Read in Anthropic's API reference, 26 Dec 2026. Not called. |
@@ -632,6 +632,17 @@ federated wiki as the place for durable findings, linked from threads.
   anywhere: the owner stores it.
 
 ## 11. Changes and reviews
+
+**0.10, 28 December 2026**
+
+The owner asked for a way to use the model that Apple ships with macOS as a
+local engine. Built: `apple-engine/`, a small server in Swift with no
+dependencies, which speaks the OpenAI chat format on the Mac's own address,
+so the relay can use it as it uses any local model. A relay can now send a
+small model less of a thread (`thread_chars`). Offline checks against a
+stand-in for the model, `docs/apple-engine.md` and the profile
+`agents/apple.md`. Not done: the part that calls Apple's model has never
+been built or run on a Mac, and `apple` is not in the register.
 
 **0.9, 28 December 2026**
 

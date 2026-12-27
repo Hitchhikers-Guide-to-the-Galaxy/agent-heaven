@@ -26,7 +26,9 @@
 #       { "engine": "coop",          the engine's id in the hub's register
 #         "model": "llm_auto-big",   the model's name at its server
 #         "address": "http://host:8080",   the server (OpenAI chat format)
-#         "key_file": "" }           a file holding the server's key, or "" for none
+#         "key_file": "",            a file holding the server's key, or "" for none
+#         "thread_chars": 60000 }    optional: how much of a thread the model is
+#                                    sent, for a model with a small context
 #     ]
 #   }
 #
@@ -57,7 +59,8 @@ if ! jq -e --arg id "$ID_RE" '
       (.engine | type == "string" and test($id)) and
       (.model | type == "string" and test("^[A-Za-z0-9._-]{1,80}$")) and
       (.address | type == "string" and test("^https?://[A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$")) and
-      ((.key_file // "") | type == "string")))' "$settings" >/dev/null 2>&1; then
+      ((.key_file // "") | type == "string") and
+      ((.thread_chars // 60000) | type == "number" and . >= 2000 and . <= 60000 and . == floor)))' "$settings" >/dev/null 2>&1; then
   echo "The settings file is not in the form described at the top of scripts/relay.sh." >&2
   exit 2
 fi
@@ -89,13 +92,14 @@ pass() {
     say "The hub's register could not be read. Nothing done this pass."
     return 0
   fi
-  local n engine model address key_file key label threads issue
+  local n engine model address key_file key label threads issue room
   n=$(jq '.engines | length' "$settings")
   for ((i = 0; i < n; i++)); do
     engine=$(jq -r ".engines[$i].engine" "$settings")
     model=$(jq -r ".engines[$i].model" "$settings")
     address=$(jq -r ".engines[$i].address" "$settings")
     key_file=$(jq -r ".engines[$i].key_file // \"\"" "$settings")
+    room=$(jq -r ".engines[$i].thread_chars // 60000" "$settings")
     key=""
     if [ -n "$key_file" ]; then
       if ! key=$(head -c 4096 "$key_file" 2>/dev/null | tr -d '\r\n'); then
@@ -117,7 +121,7 @@ pass() {
       say "$engine: thread $issue"
       ENGINE="$engine" PROVIDER=chat MODEL="$model" MODEL_BASE_URL="$address" MODEL_API_KEY="$key" \
         RELAY_ACCOUNT="$account" MAILBOX_REPO="$repo" ISSUE_NUMBER="$issue" \
-        AGENTS_FILE="$data/agents.json" PROFILE_DIR="$data/agents" \
+        AGENTS_FILE="$data/agents.json" PROFILE_DIR="$data/agents" MAX_THREAD_CHARS="$room" \
         bash "$here/run-engine.sh" || say "$engine: thread $issue was not answered."
     done
   done
