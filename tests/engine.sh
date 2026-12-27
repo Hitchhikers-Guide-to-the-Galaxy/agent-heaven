@@ -411,7 +411,24 @@ echo "s3cret" >"$work/coop.key"
 jq --arg f "$work/coop.key" '.engines[0].key_file = $f' "$work/relay.json" >"$work/relay-key.json"
 loop "a key kept in a file is sent to the model's server and to nobody else" 0 'Authorization: Bearer s3cret' '[s3cret]' \
   SETTINGS="$work/relay-key.json"
+big_body=$(head -c 30000 /dev/zero | tr '\0' 'y')
+thread to:coop | jq -c --arg b "OPENING-START $big_body OPENING-END" '.body = $b' >"$work/long-issue.json"
+jq '.engines[0].thread_chars = 4000' "$work/relay.json" >"$work/relay-small.json"
+loop "a model with a small context is sent less of the thread" 0 \
+  'OPENING-START;the rest of this entry was left out' 'OPENING-END' \
+  SETTINGS="$work/relay-small.json" FAKE_ISSUE="@$work/long-issue.json"
+small=$(grep -m1 '^DATA_BYTES' "$GH_LOG" | cut -d' ' -f2)
+if [ "${small:-999999}" -lt 6000 ]; then
+  echo "ok    and what is sent is then small ($small bytes)"
+else
+  echo "FAIL  and what is sent is then small (${small:-nothing} bytes)"; failures=$((failures + 1))
+fi
+jq '.engines[0].thread_chars = 50' "$work/relay.json" >"$work/relay-bad.json"
+loop "settings that leave no room for a thread are refused" 2 'not in the form described' "$ASKED;contents/" \
+  SETTINGS="$work/relay-bad.json"
 # What the relay prints is what its owner's log keeps. The address is not in it.
+: >"$work/relay.out"
+loop "one more pass, to look at what the relay prints" 0 'coop: thread 7' ''
 if grep -q 'coop.test' "$work/relay.out"; then
   echo "FAIL  the relay's own output does not name the model's address"; failures=$((failures + 1))
 else
@@ -628,6 +645,31 @@ if [ "${sent:-999999}" -lt 80000 ] && grep -q 'NEWEST-COMMENT' "$GH_LOG" && ! gr
   echo "ok    a thread of about a megabyte is cut to its opening message and latest comments ($sent bytes sent)"
 else
   echo "FAIL  a thread of about a megabyte is cut to its opening message and latest comments (${sent:-nothing} bytes sent)"
+  failures=$((failures + 1))
+fi
+
+: >"$GH_LOG"; rm -f "$GH_LOG.calls"
+env PATH="$here/fake-gh:$PATH" GH_TOKEN=mailbox MAILBOX_REPO=octo/hub ISSUE_NUMBER=7 ENGINE=gemini \
+  MODEL=gemini-test MODEL_API_KEY=k3y AGENTS_FILE="$work/agents.json" PROFILE_DIR="$work/agents" \
+  FAKE_ISSUE="@$work/big-issue.json" FAKE_THREAD="@$work/big-thread.json" MAX_THREAD_CHARS=5000 \
+  FAKE_MODEL="$(model '{"to":[],"text":"ok"}')" bash "$root/scripts/run-engine.sh" >/dev/null 2>&1
+sent=$(grep -m1 '^DATA_BYTES' "$GH_LOG" | cut -d' ' -f2)
+if [ "${sent:-999999}" -lt 9000 ] && grep -q 'NEWEST-COMMENT' "$GH_LOG" && grep -q 'the rest of this entry was left out' "$GH_LOG"; then
+  echo "ok    with less room set, the same thread is cut much shorter and keeps its latest comment ($sent bytes sent)"
+else
+  echo "FAIL  with less room set, the same thread is cut much shorter and keeps its latest comment (${sent:-nothing} bytes sent)"
+  failures=$((failures + 1))
+fi
+: >"$GH_LOG"; rm -f "$GH_LOG.calls"
+env PATH="$here/fake-gh:$PATH" GH_TOKEN=mailbox MAILBOX_REPO=octo/hub ISSUE_NUMBER=7 ENGINE=gemini \
+  MODEL=gemini-test MODEL_API_KEY=k3y AGENTS_FILE="$work/agents.json" PROFILE_DIR="$work/agents" \
+  FAKE_ISSUE="@$work/big-issue.json" FAKE_THREAD="@$work/big-thread.json" MAX_THREAD_CHARS=12 \
+  FAKE_MODEL="$(model '{"to":[],"text":"ok"}')" bash "$root/scripts/run-engine.sh" >/dev/null 2>&1
+sent=$(grep -m1 '^DATA_BYTES' "$GH_LOG" | cut -d' ' -f2)
+if [ "${sent:-0}" -gt 50000 ]; then
+  echo "ok    a setting too small to be meant leaves the usual size ($sent bytes sent)"
+else
+  echo "FAIL  a setting too small to be meant leaves the usual size (${sent:-nothing} bytes sent)"
   failures=$((failures + 1))
 fi
 
