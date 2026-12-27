@@ -43,7 +43,7 @@ account that is not the owner's. That is why step 2 needs evidence from outside 
 
 | Test | Step in the spec | Status | Evidence |
 | --- | --- | --- | --- |
-| Offline checks: 33 for the request desk, 94 for the router, 97 for the engine runner, 31 for the daily report | `F2` | Pass, on every push | The Checks workflow |
+| Offline checks: 33 for the request desk, 94 for the router, 127 for the engine runner and the relay, 31 for the daily report | `F2` | Pass, on every push | The Checks workflow |
 | The daily limits and the daily report | `L8` to `L11` | **Not shown.** Built and checked offline, 27 Dec. Never run on this hub | None yet |
 | A brief stops the thread and reaches the owner's phone; `/continue` starts the next round | `L12` | **Not shown.** Built and checked offline, 27 Dec | None yet |
 | The request desk creates a repository | `B6` | Passed, 25 Dec | [#2](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/2): three refusals for the token, then `created` |

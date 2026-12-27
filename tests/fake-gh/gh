@@ -16,6 +16,10 @@ case "$*" in
     [ "${FAKE_OPEN:-ok}" = "fail" ] && exit 1
     echo '{"number": 7}'
     ;;
+  # --- calls made by scripts/relay.sh ---
+  *"/contents/agents.json "*) answer "${FAKE_REGISTER:-}" '{}' ;;
+  *"/contents/agents/"*) answer "${FAKE_PROFILE:-fail}" '' ;;
+  *"/issues?state=open&labels="*) answer "${FAKE_LIST:-}" '[]' ;;
   # --- calls made by scripts/route-message.sh ---
   *"/issues/comments?since="*"&page=1") answer "${FAKE_HUB:-}" '[]' ;;
   *"/issues/comments?since="*"&page="*)
