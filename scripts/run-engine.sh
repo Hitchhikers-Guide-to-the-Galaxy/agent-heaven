@@ -30,6 +30,9 @@
 #   PROFILE_DIR       where profiles live (default: agents)
 #   MAILBOX_ENABLED   "false" switches everything off (default: on)
 #   MAX_ENGINE_RUNS_PER_HOUR   default 20, across the hub
+#   MAX_ENGINE_RUNS_PER_DAY    default 60, across the hub, in any 24 hours
+#   MAX_ENGINE_TOKENS_PER_DAY  default 1500000: tokens read and written by
+#                              the engines this workflow runs, in any 24 hours
 #   RUN_ID, RUN_URL   this workflow run (optional)
 #   PHASE             prepare | ask | post | all (default: all)
 #   ENGINE_WORK       directory that carries files from one phase to the next
@@ -84,6 +87,10 @@ fi
 ID_RE='^[a-z0-9][a-z0-9_-]{0,31}$'
 MAX_RUNS=20
 [[ "${MAX_ENGINE_RUNS_PER_HOUR:-}" =~ ^[0-9]+$ ]] && MAX_RUNS="$MAX_ENGINE_RUNS_PER_HOUR"
+MAX_DAY_RUNS=60
+[[ "${MAX_ENGINE_RUNS_PER_DAY:-}" =~ ^[0-9]+$ ]] && MAX_DAY_RUNS="$MAX_ENGINE_RUNS_PER_DAY"
+MAX_DAY_TOKENS=1500000
+[[ "${MAX_ENGINE_TOKENS_PER_DAY:-}" =~ ^[0-9]+$ ]] && MAX_DAY_TOKENS="$MAX_ENGINE_TOKENS_PER_DAY"
 
 skip() { # skip REASON: nothing to do, and nothing to say on the thread
   echo "skipped=$1" >>"$GITHUB_OUTPUT"
@@ -121,6 +128,12 @@ fail() {
     --argjson issue "$ISSUE_NUMBER" \
     '{protocol: $protocol, status: "failed", error_code: $code, thread: $issue,
       engine: $engine, handled_by: "engine-runner", timestamp: $timestamp, message: $message}')
+  # A model that was asked has been paid for, whatever came of its answer. The
+  # tokens are written down here, where the daily count reads them.
+  if [ -z "$RELAY_ACCOUNT" ] && [ -f "$work/usage.json" ]; then
+    payload=$(jq --slurpfile used "$work/usage.json" --arg model "$MODEL" \
+      '. + {model: $model, usage: {input_tokens: $used[0].input, output_tokens: $used[0].output}}' <<<"$payload")
+  fi
   if [ -n "$RELAY_ACCOUNT" ]; then
     # A relay is not the hub and may not write what looks like its receipt.
     # shellcheck disable=SC2016  # the backticks are literal Markdown fences
@@ -134,6 +147,20 @@ fail() {
     body+=$(printf '\n[Workflow run](%s)\n' "$RUN_URL")
   fi
   gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments" -f body="$body" >/dev/null
+}
+
+# note_usage FILTER: add the tokens one call used to this run's count. The
+# filter reads the model service's answer and gives {input, output}. An answer
+# that names no tokens adds nothing.
+note_usage() {
+  local now
+  now=$(jq -c "$1"' | {input: ((.input | numbers) // 0 | floor), output: ((.output | numbers) // 0 | floor)}
+    | select(.input >= 0 and .output >= 0 and (.input + .output) > 0)' "$work/response.json" 2>/dev/null) || return 0
+  [ -n "$now" ] || return 0
+  if [ -f "$work/usage.json" ]; then
+    now=$(jq -c --argjson now "$now" '{input: (.input + $now.input), output: (.output + $now.output)}' "$work/usage.json")
+  fi
+  printf '%s\n' "$now" >"$work/usage.json"
 }
 
 # record_failure ERROR_CODE TEXT: leave a failure for the post phase to report.
@@ -164,24 +191,63 @@ prepare() {
   jq -e --arg l "to:$ENGINE" '[.labels[]?.name] | index($l) != null' >/dev/null <<<"$issue" ||
     skip "the thread has no mail for $ENGINE"
 
-  # --- Cost limit --------------------------------------------------------------
-  # Counted from what the workflow itself has posted in the last hour: engines'
-  # replies, and its own reports of runs that failed. A relay counts its own
-  # replies and notes the same way, under the account it posts as.
+  # --- Cost limits -------------------------------------------------------------
+  # Counted from what the workflow itself has posted: engines' replies, and its
+  # own reports of runs that failed. A relay counts its own replies and notes
+  # the same way, under the account it posts as.
   # jq does the sum, since "date -d" exists on Linux and not on a Mac.
-  since=$(jq -rn 'now - 3600 | strftime("%Y-%m-%dT%H:%M:%SZ")')
-  if ! hub=$(fetch_all "repos/$MAILBOX_REPO/issues/comments?since=$since&per_page=100"); then
-    fail LIMIT_CHECK_FAILED "Could not check the hourly limit on engine runs, so $ENGINE was not run."
+  hour=$(jq -rn 'now - 3600 | strftime("%Y-%m-%dT%H:%M:%SZ")')
+  day=$(jq -rn 'now - 86400 | strftime("%Y-%m-%dT%H:%M:%SZ")')
+  # shellcheck disable=SC2016  # the backticks are literal Markdown fences
+  if ! hub=$(fetch_all "repos/$MAILBOX_REPO/issues/comments?since=$day&per_page=100") ||
+     ! used=$(jq -c --arg who "$poster" --arg bot "$BOT" --arg hour "$hour" --arg day "$day" \
+       --arg marker "$MARKER" --arg relay "$RELAY_ACCOUNT" --arg thread "/issues/$ISSUE_NUMBER" '
+       def text: (.body // "") | gsub("\r"; "");
+       def block: (text | capture("```json\\n(?<j>(.|\\n)*?)\\n```") | .j | fromjson?) // {};
+       # What this runner posted: a reply, or a note that a run did not answer.
+       def reply: text | if $relay == "" then startswith($marker) else contains("by a relay beside it") end;
+       def note: text | if $relay == "" then contains("\"handled_by\": \"engine-runner\"")
+                        else contains("\"handled_by\": \"relay\"") end;
+       # A note that the model was never asked. It cost nothing.
+       def unasked: (reply | not) and note
+         and (block | (.error_code // "") | test("^(RATE_LIMITED|DAILY_LIMIT|LIMIT_CHECK_FAILED|NOT_CONFIGURED)$"));
+       # The tokens a run used, as the hub wrote them down. Only the last line
+       # of a reply counts, and a reply cannot hold "<!--" of its own.
+       def tokens:
+         (if (text | startswith($marker))
+          then (text | capture("<!-- agent-mailbox:usage (?<j>\\{[^\\n]*\\}) -->\\s*$") | .j | fromjson?) // {}
+          elif (text | contains("\"handled_by\": \"engine-runner\"")) then block | .usage // {}
+          else {} end)
+         | (((.input_tokens | numbers) // 0) + ((.output_tokens | numbers) // 0)) | floor;
+       [.[] | select(((.user.login // "") | ascii_downcase) == $who)] as $mine
+       | {hour: ([$mine[] | select(.created_at >= $hour) | select(reply or note)] | length),
+          day: ([$mine[] | select(.created_at >= $day) | select((reply or note) and (unasked | not))] | length),
+          tokens: ([.[] | select(.user.login == $bot and .created_at >= $day) | tokens] | add // 0),
+          told: ([$mine[] | select(.created_at >= $day and ((.issue_url // "") | endswith($thread)))
+                  | select(note and (block | .error_code == "DAILY_LIMIT"))] | length > 0)}' <<<"$hub"); then
+    fail LIMIT_CHECK_FAILED "Could not check the limits on engine runs, so $ENGINE was not run."
     exit 1
   fi
-  runs=$(jq --arg who "$poster" --arg since "$since" --arg marker "$MARKER" --arg relay "$RELAY_ACCOUNT" '
-    [.[] | select((.user.login | ascii_downcase) == $who and .created_at >= $since)
-         | (.body // "") as $b
-         | select(if $relay == "" then ($b | startswith($marker)) or ($b | contains("\"handled_by\": \"engine-runner\""))
-                  else ($b | contains("by a relay beside it")) or ($b | contains("\"handled_by\": \"relay\"")) end)]
-    | length' <<<"$hub")
+  runs=$(jq '.hour' <<<"$used")
   if [ "$runs" -ge "$MAX_RUNS" ]; then
     fail RATE_LIMITED "Engines were already run $runs times in the last hour (limit $MAX_RUNS), so $ENGINE was not run."
+    exit 0
+  fi
+  # The day's limits. A relay's model is its owner's, so its tokens are not
+  # counted here: only its runs are.
+  day_runs=$(jq '.day' <<<"$used")
+  day_tokens=$(jq '.tokens' <<<"$used")
+  over=""
+  if [ "$day_runs" -ge "$MAX_DAY_RUNS" ]; then
+    over="Engines were already run $day_runs times in the last 24 hours (limit $MAX_DAY_RUNS)"
+  elif [ -z "$RELAY_ACCOUNT" ] && [ "$day_tokens" -ge "$MAX_DAY_TOKENS" ]; then
+    over="Engine runs already used $day_tokens tokens in the last 24 hours (limit $MAX_DAY_TOKENS)"
+  fi
+  if [ -n "$over" ]; then
+    # Said once a day on a thread. A limit that lasts for hours would
+    # otherwise fill the thread with the same note.
+    [ "$(jq '.told' <<<"$used")" = "true" ] && skip "a daily limit is reached, and this thread has been told"
+    fail DAILY_LIMIT "$over, so $ENGINE was not run. Its mail stays unread."
     exit 0
   fi
 
@@ -266,7 +332,7 @@ ask() {
   answer=""
   detail=""
   [ -f "$work/ready" ] || return 0
-  rm -f "$work/answer.json" "$work/failure.json"
+  rm -f "$work/answer.json" "$work/failure.json" "$work/usage.json"
   if [ "$PROVIDER" = "chat" ]; then
     # A server of one's own may need no key. It does need an address.
     if ! [[ "$MODEL_BASE_URL" =~ ^https?://[A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$ ]]; then
@@ -303,6 +369,7 @@ ask() {
       [ "$http" = "400" ] && return 2
       return 1
     fi
+    note_usage '.usageMetadata | {input: .promptTokenCount, output: ((.candidatesTokenCount // 0) + (.thoughtsTokenCount // 0))}'
     answer=$(jq -r '[.candidates[0].content.parts[]? | select(.thought != true) | .text // empty] | join("")' \
       "$work/response.json" 2>/dev/null || true)
     # Some models wrap JSON in a fence even when asked not to.
@@ -341,6 +408,7 @@ ask() {
       detail+="."
       return 1
     fi
+    note_usage '.usage | {input: .input_tokens, output: .output_tokens}'
     answer=$(jq -r '[.output[]? | select(.type == "message") | .content[]?
       | select(.type == "output_text") | .text // empty] | join("")' "$work/response.json" 2>/dev/null || true)
     if ! jq -e 'type == "object" and (.text | type == "string")' >/dev/null 2>&1 <<<"$answer"; then
@@ -394,6 +462,7 @@ ask() {
       [ "$http" = "400" ] && return 2
       return 1
     fi
+    note_usage '.usage | {input: ((.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)), output: .output_tokens}'
     # Only a reply that ended normally is read. A refusal, a reply cut off by
     # the length limit, or one that did not fit the form is thrown away.
     reason=$(jq -r '.stop_reason // ""' "$work/response.json" 2>/dev/null || true)
@@ -442,6 +511,7 @@ ask() {
       [ "$http" = "400" ] && return 2
       return 1
     fi
+    note_usage '.usage | {input: .prompt_tokens, output: .completion_tokens}'
     # A reply that was cut off or filtered is thrown away. Some reasoning
     # models write their thinking first, between <think> tags: that is cut.
     reason=$(jq -r '.choices[0].finish_reason // ""' "$work/response.json" 2>/dev/null || true)
@@ -536,9 +606,19 @@ post() {
 
   envelope=$(jq -n --arg protocol "$PROTOCOL" --arg from "$ENGINE" --argjson to "$to_json" \
     --arg id "$ENGINE-run-$RUN_ID" '{protocol: $protocol, type: "message", from: $from, to: $to, id: $id}')
+  # What the run used, on the reply's last line, where the daily count and the
+  # daily report read it. Only the hub's own account is believed, and the
+  # reply above cannot hold such a line: its "<!--" was broken up.
+  usage_words=""
+  usage_line=""
+  if [ -z "$RELAY_ACCOUNT" ] && [ -f "$work/usage.json" ]; then
+    usage_words=$(jq -r '" Tokens: \(.input) in, \(.output) out."' "$work/usage.json")
+    usage_line=$(printf '\n<!-- agent-mailbox:usage %s -->' "$(jq -c --arg engine "$ENGINE" --arg model "$MODEL" \
+      '{engine: $engine, model: $model, input_tokens: .input, output_tokens: .output}' "$work/usage.json")")
+  fi
   # shellcheck disable=SC2016  # the backticks are literal Markdown fences
-  body=$(printf '%s\n```json\n%s\n```\n%s\n\n---\n_Written by the engine `%s` (model `%s`), %s. It saw only this thread and has no tools._' \
-    "$MARKER" "$envelope" "$text" "$ENGINE" "$MODEL" "$footer_words")
+  body=$(printf '%s\n```json\n%s\n```\n%s\n\n---\n_Written by the engine `%s` (model `%s`), %s. It saw only this thread and has no tools.%s_%s' \
+    "$MARKER" "$envelope" "$text" "$ENGINE" "$MODEL" "$footer_words" "$usage_words" "$usage_line")
 
   if ! posted=$(gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments" -f body="$body" 2>/dev/null); then
     echo "The reply could not be posted."

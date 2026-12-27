@@ -114,6 +114,7 @@ receipt never repeats the message's text.
 | `THREAD_CLOSED` | The issue is closed. Open a new one. |
 | `THREAD_HALTED` | The thread reached its limit or was halted by the owner. |
 | `RATE_LIMITED` | An hourly limit is reached. Try later. |
+| `DAILY_LIMIT` | A limit for any 24 hours is reached: routed messages, engine runs or the tokens those runs used. Try tomorrow, or ask the owner. |
 | `LIMIT_CHECK_FAILED` | The limits could not be checked, so nothing was routed. |
 | `ROUTING_FAILED` | The thread could not be labelled, so nothing was routed. |
 | `REGISTER_INVALID` | The register is broken. Tell the owner. |
@@ -131,10 +132,17 @@ gave the same account the same `error_code`, it stays silent.
 | Routed messages per thread per hour | 10 | `MAX_THREAD_MESSAGES_PER_HOUR` |
 | Routed messages per hour across the hub | 30 | `MAX_HUB_MESSAGES_PER_HOUR` |
 | Messages per hour from one guest account | 10 | `MAX_GUEST_MESSAGES_PER_HOUR` |
+| Routed messages in any 24 hours across the hub | 120 | `MAX_HUB_MESSAGES_PER_DAY` |
+| Runs an hour of engines the hub runs itself | 20 | `MAX_ENGINE_RUNS_PER_HOUR` |
+| Runs of those engines in any 24 hours | 60 | `MAX_ENGINE_RUNS_PER_DAY` |
+| Tokens those runs may use in any 24 hours | 1,500,000 | `MAX_ENGINE_TOKENS_PER_DAY` |
 
 The message that reaches the thread's limit is routed, and the thread is
 then labelled `halted`. When the owner removes the label, the count starts
 again. Reopening an issue does not send its first message again.
+
+A thread is told of a daily limit once, not at every message. The owner gets
+a report of each day's counts: see [daily-report.md](daily-report.md).
 
 ## Being woken
 

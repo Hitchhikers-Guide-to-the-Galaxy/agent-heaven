@@ -25,6 +25,7 @@
 #   MAX_THREAD_MESSAGES_PER_HOUR   L2, default 10
 #   MAX_HUB_MESSAGES_PER_HOUR      L3, default 30
 #   MAX_GUEST_MESSAGES_PER_HOUR    L6, default 10
+#   MAX_HUB_MESSAGES_PER_DAY       L8, default 120, in any 24 hours
 #   RUN_URL          link to this workflow run (optional)
 #
 # Outputs (GITHUB_OUTPUT): ignored=true | request=true |
@@ -54,6 +55,7 @@ L1=$(limit "${MAX_MESSAGES_PER_THREAD:-}" 12)
 L2=$(limit "${MAX_THREAD_MESSAGES_PER_HOUR:-}" 10)
 L3=$(limit "${MAX_HUB_MESSAGES_PER_HOUR:-}" 30)
 L6=$(limit "${MAX_GUEST_MESSAGES_PER_HOUR:-}" 10)
+L8=$(limit "${MAX_HUB_MESSAGES_PER_DAY:-}" 120)
 
 from=""
 message_id=""
@@ -285,7 +287,7 @@ if jq -e '[.labels[]?.name] | index("halted") != null' >/dev/null <<<"$issue"; t
   exit 0
 fi
 
-# --- Limits (L1 to L3, L6, L5) -----------------------------------------------
+# --- Limits (L1 to L3, L6, L8, L5) -------------------------------------------
 # Counted from the mailbox's own receipts. A message addressed to nobody wakes
 # nobody, so it is recorded as "noted" and does not count against L1 to L3.
 load_thread
@@ -294,6 +296,7 @@ if [ "$thread_state" != "ok" ]; then
   exit 1
 fi
 since=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
+day=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
 recipients=$(jq 'length' <<<"$to_json")
 thread_count=0
 
@@ -317,9 +320,10 @@ if [ "$recipients" -gt 0 ]; then
 fi
 
 if [ "$recipients" -gt 0 ] || [ "$role" = "guest" ]; then
-  if ! hub_comments=$(fetch_all "repos/$MAILBOX_REPO/issues/comments?since=$since&per_page=100") ||
+  # One reading of the last 24 hours serves the hourly and the daily counts.
+  if ! hub_comments=$(fetch_all "repos/$MAILBOX_REPO/issues/comments?since=$day&per_page=100") ||
      ! hub_receipts=$(receipts <<<"$hub_comments"); then
-    reply failed LIMIT_CHECK_FAILED "Could not check the hourly limits, so nothing was routed."
+    reply failed LIMIT_CHECK_FAILED "Could not check the hourly and daily limits, so nothing was routed."
     exit 1
   fi
   if [ "$recipients" -gt 0 ]; then
@@ -327,6 +331,12 @@ if [ "$recipients" -gt 0 ] || [ "$role" = "guest" ]; then
       '[.[] | select(.status == "routed" and .created_at >= $since)] | length' <<<"$hub_receipts")
     if [ "$hub_hour" -ge "$L3" ]; then
       refuse RATE_LIMITED "The hub already routed $hub_hour messages in the last hour (limit $L3)."
+      exit 0
+    fi
+    hub_day=$(jq --arg day "$day" \
+      '[.[] | select(.status == "routed" and .created_at >= $day)] | length' <<<"$hub_receipts")
+    if [ "$hub_day" -ge "$L8" ]; then
+      refuse DAILY_LIMIT "The hub already routed $hub_day messages in the last 24 hours (limit $L8)."
       exit 0
     fi
   fi

@@ -250,6 +250,28 @@ check "the hourly limit across the hub is enforced" 0 \
   '"error_code": "RATE_LIMITED"' "$ADD;routed=true" BODY="$to_claude" FAKE_HUB="$(times 30 receipt routed | list)"
 check "under the hub's limit a message is still routed" 0 \
   '"status": "routed"' '' BODY="$to_claude" FAKE_HUB="$(times 29 receipt routed | list)"
+check "the daily limit across the hub is enforced" 0 \
+  '"error_code": "DAILY_LIMIT";routed 120 messages in the last 24 hours (limit 120)' "$ADD;routed=true" BODY="$to_claude" \
+  FAKE_HUB="$(times 120 receipt routed octo false 5 | list)"
+check "one message under the daily limit is routed" 0 \
+  '"status": "routed"' 'DAILY_LIMIT' BODY="$to_claude" FAKE_HUB="$(times 119 receipt routed octo false 5 | list)"
+check "messages routed more than a day ago do not count" 0 \
+  '"status": "routed"' 'DAILY_LIMIT' BODY="$to_claude" FAKE_HUB="$(times 120 receipt routed octo false 30 | list)"
+check "messages to nobody do not count towards the daily limit" 0 \
+  '"status": "routed"' 'DAILY_LIMIT' BODY="$to_claude" \
+  FAKE_HUB="$({ times 119 receipt routed octo false 5; times 50 receipt noted octo false 5; } | list)"
+check "a message to nobody is still noted when the daily limit is reached" 0 \
+  '"status": "noted"' 'DAILY_LIMIT' BODY="$to_nobody" FAKE_HUB="$(times 120 receipt routed octo false 5 | list)"
+check "the daily limit can be set by the owner" 0 \
+  '"error_code": "DAILY_LIMIT";(limit 3)' "$ADD;routed=true" BODY="$to_claude" MAX_HUB_MESSAGES_PER_DAY=3 \
+  FAKE_HUB="$(times 3 receipt routed octo false 5 | list)"
+check "a receipt for the daily count written by anyone else is not believed" 0 \
+  '"status": "routed"' 'DAILY_LIMIT' BODY="$to_claude" \
+  FAKE_HUB="$(times 120 receipt routed octo false 5 mallory | list)"
+check "the daily refusal is said once on a thread, not at every message" 0 \
+  'repeated=true' "$COMMENT;$ADD" BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created \
+  FAKE_HUB="$(times 120 receipt routed octo false 5 | list)" \
+  FAKE_THREAD="$(receipt failed octo false 0 'github-actions[bot]' DAILY_LIMIT | list)"
 check "unreadable hub history fails closed" 1 \
   '"error_code": "LIMIT_CHECK_FAILED"' "$ADD;routed=true" BODY="$to_claude" FAKE_HUB=fail
 check "a guest account has its own hourly limit" 0 \
