@@ -9,13 +9,23 @@ answer() {
   if [[ "$1" == @* ]]; then cat "${1#@}"; else echo "${1:-$2}"; fi
 }
 case "$*" in
+  # --- calls made by scripts/daily-report.sh ---
+  *"/issues?state=open&labels=halted"*) answer "${FAKE_HALTED:-}" '[]' ;;
+  *"/issues?state=open&labels=daily-report"*) answer "${FAKE_REPORT_THREAD:-}" '[]' ;;
+  "api repos/"*"/issues -f title="*)
+    [ "${FAKE_OPEN:-ok}" = "fail" ] && exit 1
+    echo '{"number": 7}'
+    ;;
   # --- calls made by scripts/relay.sh ---
   *"/contents/agents.json "*) answer "${FAKE_REGISTER:-}" '{}' ;;
   *"/contents/agents/"*) answer "${FAKE_PROFILE:-fail}" '' ;;
   *"/issues?state=open&labels="*) answer "${FAKE_LIST:-}" '[]' ;;
   # --- calls made by scripts/route-message.sh ---
   *"/issues/comments?since="*"&page=1") answer "${FAKE_HUB:-}" '[]' ;;
-  *"/issues/comments?since="*"&page="*) echo '[]' ;;
+  *"/issues/comments?since="*"&page="*)
+    # FAKE_ALL_PAGES=true: a hub with so much written that every page is full.
+    if [ "${FAKE_ALL_PAGES:-}" = "true" ]; then answer "${FAKE_HUB:-}" '[]'; else echo '[]'; fi
+    ;;
   *"/comments?per_page=100&page=1") answer "${FAKE_THREAD:-}" '[]' ;;
   *"/comments?per_page=100&page="*) echo '[]' ;;
   "api repos/"*"/issues/7") answer "${FAKE_ISSUE:-}" '{"state":"open","labels":[]}' ;;

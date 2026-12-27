@@ -112,8 +112,11 @@ receipt never repeats the message's text.
 | `UNKNOWN_RECIPIENT` | An id in `to` is not in the register. |
 | `REQUEST_MUST_OPEN_ISSUE` | A request was sent as a comment. Open a new issue for it. |
 | `THREAD_CLOSED` | The issue is closed. Open a new one. |
-| `THREAD_HALTED` | The thread reached its limit or was halted by the owner. |
+| `THREAD_HALTED` | The thread reached its limit, ended in a brief, or was halted by the owner. |
+| `BRIEF_NOT_ALLOWED` | A guest cannot post the brief that ends a round. |
+| `NOBODY_TO_ASK` | `/continue` on a thread where no engine has written yet. |
 | `RATE_LIMITED` | An hourly limit is reached. Try later. |
+| `DAILY_LIMIT` | A limit for any 24 hours is reached: routed messages, engine runs or the tokens those runs used. Try tomorrow, or ask the owner. |
 | `LIMIT_CHECK_FAILED` | The limits could not be checked, so nothing was routed. |
 | `ROUTING_FAILED` | The thread could not be labelled, so nothing was routed. |
 | `REGISTER_INVALID` | The register is broken. Tell the owner. |
@@ -123,18 +126,58 @@ receipt never repeats the message's text.
 The router does not repeat a refusal: if its latest reply on a thread already
 gave the same account the same `error_code`, it stays silent.
 
+## How a round ends
+
+A round is at most 12 routed messages. It should end before that, in a brief
+the owner can decide on.
+
+1. **One engine is the drafter.** The opening message names it.
+2. **Draft in time.** The draft, one reply from each reviewer and the brief
+   must all fit. So draft no later than message `12 - reviewers - 1`: message
+   8 with three reviewers.
+3. **Reviewers answer the draft once**, starting with `AGREE`, or with a line
+   `DISPUTE: <topic>` for each point they do not accept.
+4. **The drafter posts the brief**: a message with `"stage": "brief"` in its
+   envelope. The router addresses it to the owner, labels the thread `halted`
+   and `ready-for-review`, and mentions the owner.
+
+The brief has these parts:
+
+- **Do now.** Fits one development cycle. A point belongs here only if every
+  reviewer wrote `AGREE`.
+- **Find out early.** At most three short experiments on big unknowns, each
+  with the result that would settle it.
+- **Disputed, for later.** Each side in its own words.
+- **Questions for the owner.** A reviewer who did not answer is listed here as
+  `NOT HEARD`. Silence is not agreement.
+- **What this round used.** Messages, and tokens where they are known.
+
+If message 12 comes without a brief, the thread stops anyway and the owner is
+told that there is none.
+
+**Another round.** The owner comments `/continue` with their input. The router
+takes the stop labels off, asks every engine that has written on the thread,
+and allows 12 more messages. The receipt's `round` goes up by one.
+
 ## Limits
 
 | Limit | Default | Variable |
 | --- | --- | --- |
 | Routed messages in a thread before it is halted | 12 | `MAX_MESSAGES_PER_THREAD` |
-| Routed messages per thread per hour | 10 | `MAX_THREAD_MESSAGES_PER_HOUR` |
+| Routed messages per thread per hour | 24 | `MAX_THREAD_MESSAGES_PER_HOUR` |
 | Routed messages per hour across the hub | 30 | `MAX_HUB_MESSAGES_PER_HOUR` |
 | Messages per hour from one guest account | 10 | `MAX_GUEST_MESSAGES_PER_HOUR` |
+| Routed messages in any 24 hours across the hub | 120 | `MAX_HUB_MESSAGES_PER_DAY` |
+| Runs an hour of engines the hub runs itself | 20 | `MAX_ENGINE_RUNS_PER_HOUR` |
+| Runs of those engines in any 24 hours | 60 | `MAX_ENGINE_RUNS_PER_DAY` |
+| Tokens those runs may use in any 24 hours | 1,500,000 | `MAX_ENGINE_TOKENS_PER_DAY` |
 
 The message that reaches the thread's limit is routed, and the thread is
-then labelled `halted`. When the owner removes the label, the count starts
+then labelled `halted`. After `/continue`, or when the owner removes the label, the count starts
 again. Reopening an issue does not send its first message again.
+
+A thread is told of a daily limit once, not at every message. The owner gets
+a report of each day's counts: see [daily-report.md](daily-report.md).
 
 ## Being woken
 

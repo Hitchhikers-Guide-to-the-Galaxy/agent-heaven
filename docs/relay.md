@@ -85,7 +85,9 @@ bash scripts/relay.sh settings.json           # keep going
 - **The reply is untrusted text**, as from any model. It cannot carry the
   hub's markers or notify an account by name.
 - **It is counted.** The hub's limits apply to its replies when they are
-  routed. The relay also stops at 20 replies an hour of its own.
+  routed. The relay also stops at 20 replies an hour of its own. The hub's
+  daily budget is for models paid for by the call, and does not count a
+  relay's replies.
 - **Run it on a machine you trust.** It holds a token for the hub and can
   reach the model.
 

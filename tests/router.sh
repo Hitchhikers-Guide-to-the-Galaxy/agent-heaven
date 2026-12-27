@@ -237,12 +237,55 @@ check "an unreadable thread fails closed" 1 \
 check "an unreadable thread state fails closed" 1 \
   '"error_code": "LIMIT_CHECK_FAILED"' "$ADD;routed=true" BODY="$to_claude" FAKE_ISSUE=fail
 
+echo "The end of a round, and the next one"
+brief=$(message "{$env_head,\"from\":\"grok\",\"to\":[\"claude\"],\"stage\":\"brief\"}" "The brief.")
+guest_brief=$(message "{$env_head,\"from\":\"guest1-grok\",\"to\":[],\"stage\":\"brief\"}" "Mine.")
+C="EVENT_KIND=comment"
+D="EVENT_ACTION=created"
+STOPPED='{"state":"open","body":"12345678","labels":[{"name":"halted"},{"name":"ready-for-review"}]}'
+# wrote FROM [HALTED]: a receipt that names who wrote the message.
+wrote() { receipt routed octo "${2:-false}" | jq -c --arg f "$1" '.body |= sub("\"status\""; "\"from\": \"\($f)\", \"status\"")'; }
+check "a brief goes to the owner, stops the thread and mentions them" 0 \
+  'labels[]=to:owner -f labels[]=halted -f labels[]=ready-for-review;"stage": "brief";"halted": true;@octo: **ready for your review.**;run=' \
+  'labels[]=to:claude;run=c' "$C" "$D" BODY="$brief" FAKE_THREAD="$(times 3 receipt routed | list)"
+check "a guest cannot stop a thread with a brief" 0 \
+  '"error_code": "BRIEF_NOT_ALLOWED"' "$ADD;routed=true" "$C" "$D" BODY="$guest_brief" SENDER=matey
+check "a stage that is not known is refused" 0 '"error_code": "INVALID_ENVELOPE"' "$ADD" \
+  BODY="$(message "{$env_head,\"from\":\"grok\",\"to\":[],\"stage\":\"done\"}")"
+check "a thread that reaches its limit without a brief says so to the owner" 0 \
+  'labels[]=halted -f labels[]=to:owner;@octo: **this thread stopped at its limit of 3 messages, without a brief.**' 'ready-for-review' \
+  "$C" "$D" BODY="$to_claude" MAX_MESSAGES_PER_THREAD=3 FAKE_THREAD="$(times 2 receipt routed | list)"
+check "an ordinary message mentions nobody" 0 '"status": "routed"' '@octo' BODY="$to_claude"
+check "the owner's /continue starts another round with the engines that wrote before" 0 \
+  '"from": "owner";"round": 2;"thread_count": 1;labels[]=to:claude -f labels[]=to:grok;labels/halted;labels/ready-for-review' '' \
+  "$C" "$D" BODY="/continue Please look at cost." FAKE_ISSUE="$STOPPED" \
+  FAKE_THREAD="$({ wrote claude; wrote grok; wrote grok true; } | list)"
+check "/continue from another account does nothing and says nothing" 0 'ignored=true' "$COMMENT;$ADD" \
+  "$C" "$D" BODY="/continue" SENDER=matey FAKE_ISSUE="$STOPPED"
+check "a word that only starts like /continue is left alone" 0 'ignored=true' 'gh api' "$C" "$D" BODY="/continued talks"
+check "/continue with nobody to ask is refused" 0 '"error_code": "NOBODY_TO_ASK"' "$ADD;labels/halted" \
+  "$C" "$D" BODY="/continue" FAKE_ISSUE="$STOPPED"
+check "/continue is held by the daily limit, and the thread stays stopped" 0 '"error_code": "DAILY_LIMIT"' "$ADD;labels/halted" \
+  "$C" "$D" BODY="/continue" FAKE_ISSUE="$STOPPED" FAKE_THREAD="$(wrote claude true | list)" \
+  FAKE_HUB="$(times 120 receipt routed octo false 5 | list)"
+
+echo "Estimates for engines the hub does not run"
+check "text read and written is counted at 4 characters a token" 0 \
+  '"input_tokens": 12;"output_tokens": ' '' "$C" "$D" BODY="$to_claude" \
+  FAKE_ISSUE='{"state":"open","body":"12345678","labels":[]}' \
+  FAKE_THREAD="$({ receipt routed; jq -n '{user:{login:"octo"},created_at:"2026-01-01T00:00:00Z",body:("x"*40)}'; } | list)"
+check "an engine the hub runs is measured, not estimated" 0 '"status": "routed"' '"estimate"' "$C" "$D" \
+  SENDER='github-actions[bot]' BODY="$(message "{$env_head,\"from\":\"codex\",\"to\":[\"grok\"]}")"
+
 echo "Limits"
 check "the limit per thread can be set by the owner" 0 \
   '"thread_limit": 1;"halted": true' '' BODY="$to_claude" MAX_MESSAGES_PER_THREAD=1
 check "the hourly limit per thread is enforced" 0 \
   '"error_code": "RATE_LIMITED"' "$ADD;routed=true" BODY="$to_claude" MAX_MESSAGES_PER_THREAD=50 \
-  EVENT_KIND=comment EVENT_ACTION=created FAKE_THREAD="$(times 10 receipt routed | list)"
+  EVENT_KIND=comment EVENT_ACTION=created FAKE_THREAD="$(times 24 receipt routed | list)"
+check "a full round fits inside the hourly limit per thread" 0 \
+  '"thread_count": 12;"halted": true' 'RATE_LIMITED' BODY="$to_claude" \
+  EVENT_KIND=comment EVENT_ACTION=created FAKE_THREAD="$(times 11 receipt routed | list)"
 check "receipts older than an hour do not count towards it" 0 \
   '"status": "routed";"thread_count": 11' '' BODY="$to_claude" MAX_MESSAGES_PER_THREAD=50 \
   EVENT_KIND=comment EVENT_ACTION=created FAKE_THREAD="$(times 10 receipt routed octo false 2 | list)"
@@ -250,6 +293,28 @@ check "the hourly limit across the hub is enforced" 0 \
   '"error_code": "RATE_LIMITED"' "$ADD;routed=true" BODY="$to_claude" FAKE_HUB="$(times 30 receipt routed | list)"
 check "under the hub's limit a message is still routed" 0 \
   '"status": "routed"' '' BODY="$to_claude" FAKE_HUB="$(times 29 receipt routed | list)"
+check "the daily limit across the hub is enforced" 0 \
+  '"error_code": "DAILY_LIMIT";routed 120 messages in the last 24 hours (limit 120)' "$ADD;routed=true" BODY="$to_claude" \
+  FAKE_HUB="$(times 120 receipt routed octo false 5 | list)"
+check "one message under the daily limit is routed" 0 \
+  '"status": "routed"' 'DAILY_LIMIT' BODY="$to_claude" FAKE_HUB="$(times 119 receipt routed octo false 5 | list)"
+check "messages routed more than a day ago do not count" 0 \
+  '"status": "routed"' 'DAILY_LIMIT' BODY="$to_claude" FAKE_HUB="$(times 120 receipt routed octo false 30 | list)"
+check "messages to nobody do not count towards the daily limit" 0 \
+  '"status": "routed"' 'DAILY_LIMIT' BODY="$to_claude" \
+  FAKE_HUB="$({ times 119 receipt routed octo false 5; times 50 receipt noted octo false 5; } | list)"
+check "a message to nobody is still noted when the daily limit is reached" 0 \
+  '"status": "noted"' 'DAILY_LIMIT' BODY="$to_nobody" FAKE_HUB="$(times 120 receipt routed octo false 5 | list)"
+check "the daily limit can be set by the owner" 0 \
+  '"error_code": "DAILY_LIMIT";(limit 3)' "$ADD;routed=true" BODY="$to_claude" MAX_HUB_MESSAGES_PER_DAY=3 \
+  FAKE_HUB="$(times 3 receipt routed octo false 5 | list)"
+check "a receipt for the daily count written by anyone else is not believed" 0 \
+  '"status": "routed"' 'DAILY_LIMIT' BODY="$to_claude" \
+  FAKE_HUB="$(times 120 receipt routed octo false 5 mallory | list)"
+check "the daily refusal is said once on a thread, not at every message" 0 \
+  'repeated=true' "$COMMENT;$ADD" BODY="$to_claude" EVENT_KIND=comment EVENT_ACTION=created \
+  FAKE_HUB="$(times 120 receipt routed octo false 5 | list)" \
+  FAKE_THREAD="$(receipt failed octo false 0 'github-actions[bot]' DAILY_LIMIT | list)"
 check "unreadable hub history fails closed" 1 \
   '"error_code": "LIMIT_CHECK_FAILED"' "$ADD;routed=true" BODY="$to_claude" FAKE_HUB=fail
 check "a guest account has its own hourly limit" 0 \

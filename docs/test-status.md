@@ -43,7 +43,9 @@ account that is not the owner's. That is why step 2 needs evidence from outside 
 
 | Test | Step in the spec | Status | Evidence |
 | --- | --- | --- | --- |
-| Offline checks: 33 for the request desk, 73 for the router, 106 for the engine runner and the relay | `F2` | Pass, on every push | The Checks workflow |
+| Offline checks: 33 for the request desk, 94 for the router, 127 for the engine runner and the relay, 31 for the daily report | `F2` | Pass, on every push | The Checks workflow |
+| The daily limits and the daily report | `L8` to `L11` | **Not shown.** Built and checked offline, 27 Dec. Never run on this hub | None yet |
+| A brief stops the thread and reaches the owner's phone; `/continue` starts the next round | `L12` | **Not shown.** Built and checked offline, 27 Dec | None yet |
 | The request desk creates a repository | `B6` | Passed, 25 Dec | [#2](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/2): three refusals for the token, then `created` |
 | The kill switch stops the hub | `B7` | Passed, 25 Dec | [#3](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/3): `MAILBOX_DISABLED`. Messages are routed again since, so it is back on |
 | The router routes a message and moves the labels | `B8`, `B9` | Passed, 25 Dec | [#5](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/5) and every row in the live record below |
