@@ -1,0 +1,68 @@
+name: Daily report
+
+# Once a day, counts what the hub did the day before: messages routed, engine
+# runs, the tokens those runs used and roughly what they cost, set beside the
+# daily limits (SPEC.md, section 7). The report is added to one standing
+# thread, the open issue labelled daily-report. See docs/daily-report.md.
+#
+# It reads issues and writes one comment. It uses no secret and calls no model.
+# A comment posted with the workflow's own token starts no other workflow.
+#
+# GitHub runs a schedule only from the default branch, and switches it off in
+# a public repository that has had no activity for 60 days.
+
+on:
+  schedule:
+    # 00:23 UTC, for the day that has just ended.
+    - cron: "23 0 * * *"
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "Day to report, as YYYY-MM-DD in UTC. Empty means yesterday."
+        required: false
+        type: string
+      post:
+        description: "Add the report to the report thread. Off: only show it on this run's page."
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: daily-report
+  queue: max
+
+jobs:
+  report:
+    name: Count the day and report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Count and report
+        env:
+          MAILBOX_REPO: ${{ github.repository }}
+          REPORT_DAY: ${{ inputs.day }}
+          POST: ${{ github.event_name == 'schedule' || inputs.post }}
+          MAILBOX_ENABLED: ${{ vars.MAILBOX_ENABLED || 'true' }}
+          # No defaults here: an unset variable leaves the script's own
+          # default, which is the router's and the runner's.
+          MAX_HUB_MESSAGES_PER_DAY: ${{ vars.MAX_HUB_MESSAGES_PER_DAY }}
+          MAX_HUB_MESSAGES_PER_HOUR: ${{ vars.MAX_HUB_MESSAGES_PER_HOUR }}
+          MAX_ENGINE_RUNS_PER_DAY: ${{ vars.MAX_ENGINE_RUNS_PER_DAY }}
+          MAX_ENGINE_TOKENS_PER_DAY: ${{ vars.MAX_ENGINE_TOKENS_PER_DAY }}
+          # US dollars per million tokens, by model name. Not a secret.
+          MODEL_PRICES: ${{ vars.MODEL_PRICES }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        # "shell: bash" makes a failure of the script fail the step, although
+        # its output is piped on to the run's summary page.
+        shell: bash
+        run: bash scripts/daily-report.sh | tee -a "$GITHUB_STEP_SUMMARY"
