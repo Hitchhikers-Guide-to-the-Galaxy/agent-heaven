@@ -29,7 +29,7 @@
 #   AGENTS_FILE       the register (default: agents.json)
 #   PROFILE_DIR       where profiles live (default: agents)
 #   MAILBOX_ENABLED   "false" switches everything off (default: on)
-#   MAX_ENGINE_RUNS_PER_HOUR   default 20, across the hub
+#   MAX_ENGINE_RUNS_PER_HOUR   default 2000, across the hub
 #   MAX_ENGINE_RUNS_PER_DAY    default 60, across the hub, in any 24 hours
 #   MAX_ENGINE_TOKENS_PER_DAY  default 1500000: tokens read and written by
 #                              the engines this workflow runs, in any 24 hours
@@ -85,7 +85,7 @@ else
   footer_words="run by this hub for one turn"
 fi
 ID_RE='^[a-z0-9][a-z0-9_-]{0,31}$'
-MAX_RUNS=20
+MAX_RUNS=2000
 [[ "${MAX_ENGINE_RUNS_PER_HOUR:-}" =~ ^[0-9]+$ ]] && MAX_RUNS="$MAX_ENGINE_RUNS_PER_HOUR"
 MAX_DAY_RUNS=60
 [[ "${MAX_ENGINE_RUNS_PER_DAY:-}" =~ ^[0-9]+$ ]] && MAX_DAY_RUNS="$MAX_ENGINE_RUNS_PER_DAY"
@@ -98,11 +98,13 @@ skip() { # skip REASON: nothing to do, and nothing to say on the thread
   exit 0
 }
 
-# fetch_all PATH: every page of a list, as one JSON array.
+# fetch_all PATH: every page of a list, as one JSON array. PATH already has a
+# query string. Fails if GitHub does, or if there is too much to count. Fifty
+# pages of 100 cover the hourly cap of 2000, with room for other comments.
 fetch_all() {
   local page=1 dir file
   dir=$(mktemp -d) || return 1
-  while [ "$page" -le 10 ]; do
+  while [ "$page" -le 50 ]; do
     file=$(printf '%s/%02d.json' "$dir" "$page")
     if ! gh api "$1&page=$page" >"$file" 2>/dev/null ||
        ! jq -e 'type == "array"' "$file" >/dev/null 2>&1; then
@@ -193,10 +195,12 @@ prepare() {
 
   # --- Cost limits -------------------------------------------------------------
   # Counted from what the workflow itself has posted: engines' replies, and its
-  # own reports of runs that failed. A relay counts its own replies and notes
-  # the same way, under the account it posts as. The day's limits are a budget
-  # for models the owner pays for by the call, so a relay is held to the
-  # hourly one only. (jq does the sums: "date -d" does not exist on a Mac.)
+  # own reports of runs that failed. A note that the model was never asked
+  # (a rate-limit or other unasked refusal) is not counted, for the hour or
+  # the day. A relay counts its own replies and notes the same way, under the
+  # account it posts as. The day's limits are a budget for models the owner
+  # pays for by the call, so a relay is held to the hourly one only. (jq does
+  # the sums: "date -d" does not exist on a Mac.)
   hour=$(jq -rn 'now - 3600 | strftime("%Y-%m-%dT%H:%M:%SZ")')
   day=$(jq -rn 'now - 86400 | strftime("%Y-%m-%dT%H:%M:%SZ")')
   # shellcheck disable=SC2016  # the backticks are literal Markdown fences
@@ -220,7 +224,7 @@ prepare() {
           else {} end)
          | (((.input_tokens | numbers) // 0) + ((.output_tokens | numbers) // 0)) | floor;
        [.[] | select(((.user.login // "") | ascii_downcase) == $bot)] as $mine
-       | {hour: ([$mine[] | select(.created_at >= $hour) | select(reply or note)] | length),
+       | {hour: ([$mine[] | select(.created_at >= $hour) | select((reply or note) and (unasked | not))] | length),
           day: ([$mine[] | select(.created_at >= $day) | select((reply or note) and (unasked | not))] | length),
           tokens: ([.[] | select(.user.login == $bot and .created_at >= $day) | tokens] | add // 0),
           told: ([$mine[] | select(.created_at >= $day and ((.issue_url // "") | endswith($thread)))
