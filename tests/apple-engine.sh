@@ -59,11 +59,11 @@ ask() {
   seen=$(cat "$work/answer" 2>/dev/null)
   [ "$got" = "$want" ] || ok=false
   IFS=';' read -ra parts <<<"$present"
-  for part in "${parts[@]}"; do
+  for part in ${parts[@]+"${parts[@]}"}; do
     grep -qF -- "$part" <<<"$seen" || ok=false
   done
   IFS=';' read -ra parts <<<"$absent"
-  for part in "${parts[@]}"; do
+  for part in ${parts[@]+"${parts[@]}"}; do
     if [ -n "$part" ] && grep -qF -- "$part" <<<"$seen"; then ok=false; fi
   done
   if $ok; then
