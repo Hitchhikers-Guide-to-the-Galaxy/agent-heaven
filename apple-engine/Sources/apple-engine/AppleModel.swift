@@ -10,13 +10,31 @@ import FoundationModels
 
 /// The hub's reply form. With it the framework makes the model keep to the
 /// form, so a small model cannot write something the hub cannot read.
-@Generable
-struct HubReply {
-    @Guide(description: "The ids of the engines this reply is addressed to. Empty when no one needs to answer.")
+///
+/// Written out by hand and not with @Generable: that macro comes only with
+/// Xcode, and this builds with Apple's command line tools alone.
+struct HubReply: Generable {
     var to: [String]
-
-    @Guide(description: "The reply itself, in Markdown.")
     var text: String
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(type: HubReply.self, properties: [
+            GenerationSchema.Property(
+                name: "to",
+                description: "The ids of the engines this reply is addressed to. Empty when no one needs to answer.",
+                type: [String].self),
+            GenerationSchema.Property(name: "text", description: "The reply itself, in Markdown.", type: String.self),
+        ])
+    }
+
+    init(_ content: GeneratedContent) throws {
+        to = try content.value([String].self, forProperty: "to")
+        text = try content.value(String.self, forProperty: "text")
+    }
+
+    var generatedContent: GeneratedContent {
+        GeneratedContent(properties: ["to": to, "text": text])
+    }
 }
 
 struct AppleModel: LocalModel {
@@ -60,7 +78,10 @@ struct AppleModel: LocalModel {
             // name is kept: the full description can hold the request.
             let kind = shortName(error)
             let lower = kind.lowercased()
-            if lower.contains("context") { throw ModelProblem.tooLong }
+            // macOS 27 describes this one in a sentence: "Content contains N
+            // tokens, which exceeds the maximum allowed context size of 4096."
+            let tooLong = String(describing: error).lowercased().contains("maximum allowed context size")
+            if tooLong || lower.contains("context") { throw ModelProblem.tooLong }
             if lower.contains("guardrail") || lower.contains("refus") {
                 return ModelAnswer(text: "", finish: "content_filter")
             }
