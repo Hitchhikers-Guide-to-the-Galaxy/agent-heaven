@@ -33,6 +33,9 @@
 #   MAX_ENGINE_RUNS_PER_DAY    default 60, across the hub, in any 24 hours
 #   MAX_ENGINE_TOKENS_PER_DAY  default 1500000: tokens read and written by
 #                              the engines this workflow runs, in any 24 hours
+#   MAX_THREAD_CHARS  how much of the thread is sent to the model, in
+#                     characters (default 60000, from 2000 up). A model with
+#                     a small context needs less: see docs/apple-engine.md.
 #   RUN_ID, RUN_URL   this workflow run (optional)
 #   PHASE             prepare | ask | post | all (default: all)
 #   ENGINE_WORK       directory that carries files from one phase to the next
@@ -91,6 +94,9 @@ MAX_DAY_RUNS=60
 [[ "${MAX_ENGINE_RUNS_PER_DAY:-}" =~ ^[0-9]+$ ]] && MAX_DAY_RUNS="$MAX_ENGINE_RUNS_PER_DAY"
 MAX_DAY_TOKENS=1500000
 [[ "${MAX_ENGINE_TOKENS_PER_DAY:-}" =~ ^[0-9]+$ ]] && MAX_DAY_TOKENS="$MAX_ENGINE_TOKENS_PER_DAY"
+THREAD_CHARS=60000
+[[ "${MAX_THREAD_CHARS:-}" =~ ^[0-9]{4,5}$ ]] && [ "$MAX_THREAD_CHARS" -ge 2000 ] && [ "$MAX_THREAD_CHARS" -le 60000 ] &&
+  THREAD_CHARS="$MAX_THREAD_CHARS"
 
 skip() { # skip REASON: nothing to do, and nothing to say on the thread
   echo "skipped=$1" >>"$GITHUB_OUTPUT"
@@ -306,10 +312,12 @@ SYSTEM
 
   # The thread, capped: the opening message, then as many of the latest
   # comments as fit. The hub's own receipts are cut down to one line each.
+  # Two fifths of the room is for the opening message, the rest for comments.
   # shellcheck disable=SC2016  # the backticks are literal Markdown fences
   printf '%s' "$comments" >"$work/comments.json"
-  jq -r --arg bot "$BOT" --slurpfile comments "$work/comments.json" '
-    def clip(n): if length > n then .[0:n] + "\n[cut: the rest of this entry was left out]" else . end;
+  jq -r --arg bot "$BOT" --argjson room "$THREAD_CHARS" --slurpfile comments "$work/comments.json" '
+    ($room * 2 / 5 | floor) as $first | ($room - $first) as $rest
+    | def clip(n): if length > n then .[0:n] + "\n[cut: the rest of this entry was left out]" else . end;
     def clean: gsub("\r"; "") | gsub("[\\x00-\\x08\\x0b-\\x1f]"; "");
     def entry: "=== ENTRY \(.n) | written by GitHub account: \(.who) ===\n\(.text)\n=== END OF ENTRY \(.n) ===\n";
     . as $issue
@@ -319,12 +327,12 @@ SYSTEM
           + if $c.user.login == $bot and (($c.body // "") | startswith("<!-- agent-mailbox:reply -->"))
             then {who: "the hub", text: ("[receipt] " + ((($c.body | clean | capture("```json\\n(?<j>(.|\\n)*?)\\n```") | .j | fromjson?)
                    | "\(.status // "")\(if .error_code then " " + .error_code else "" end): \(.message // "")") // "unreadable"))}
-            else {text: (($c.body // "") | clean | clip(8000))} end)) as $all
+            else {text: (($c.body // "") | clean | clip([8000, $rest] | min))} end)) as $all
     | (reduce ($all | reverse | .[]) as $e ({kept: [], size: 0, full: false};
-         if .full or (.size + ($e.text | length)) > 36000 then .full = true
+         if .full or (.size + ($e.text | length)) > $rest then .full = true
          else .kept = [$e] + .kept | .size += ($e.text | length) end)) as $pick
     | "Thread \($issue.number // ""): \(($issue.title // "") | clean | .[0:300])\n\n"
-      + ({n: 1, who: ($issue.user.login // "unknown"), text: (($issue.body // "") | clean | clip(24000))} | entry)
+      + ({n: 1, who: ($issue.user.login // "unknown"), text: (($issue.body // "") | clean | clip($first))} | entry)
       + (if ($all | length) > ($pick.kept | length)
          then "\n[\(($all | length) - ($pick.kept | length)) earlier entries were left out to keep this short]\n\n" else "\n" end)
       + ($pick.kept | map(entry) | join("\n"))

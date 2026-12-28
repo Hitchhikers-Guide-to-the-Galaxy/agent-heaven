@@ -37,5 +37,8 @@ jobs:
       - name: Daily report against a stand-in
         run: bash tests/report.sh
 
+      - name: The local Apple engine's server, with a stand-in for the model
+        run: bash tests/apple-engine.sh
+
       - name: Shell lint
         run: shellcheck scripts/*.sh tests/*.sh tests/fake-gh/gh tests/fake-gh/curl
