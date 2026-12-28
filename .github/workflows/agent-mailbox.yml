@@ -162,7 +162,7 @@ jobs:
         env:
           PHASE: prepare
           ENGINE_WORK: ${{ runner.temp }}/engine
-          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '20' }}
+          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '2000' }}
           MAX_ENGINE_RUNS_PER_DAY: ${{ vars.MAX_ENGINE_RUNS_PER_DAY || '60' }}
           MAX_ENGINE_TOKENS_PER_DAY: ${{ vars.MAX_ENGINE_TOKENS_PER_DAY || '1500000' }}
           GH_TOKEN: ${{ github.token }}
@@ -229,7 +229,7 @@ jobs:
         env:
           PHASE: prepare
           ENGINE_WORK: ${{ runner.temp }}/engine
-          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '20' }}
+          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '2000' }}
           MAX_ENGINE_RUNS_PER_DAY: ${{ vars.MAX_ENGINE_RUNS_PER_DAY || '60' }}
           MAX_ENGINE_TOKENS_PER_DAY: ${{ vars.MAX_ENGINE_TOKENS_PER_DAY || '1500000' }}
           GH_TOKEN: ${{ github.token }}
@@ -296,7 +296,7 @@ jobs:
         env:
           PHASE: prepare
           ENGINE_WORK: ${{ runner.temp }}/engine
-          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '20' }}
+          MAX_ENGINE_RUNS_PER_HOUR: ${{ vars.MAX_ENGINE_RUNS_PER_HOUR || '2000' }}
           MAX_ENGINE_RUNS_PER_DAY: ${{ vars.MAX_ENGINE_RUNS_PER_DAY || '60' }}
           MAX_ENGINE_TOKENS_PER_DAY: ${{ vars.MAX_ENGINE_TOKENS_PER_DAY || '1500000' }}
           GH_TOKEN: ${{ github.token }}

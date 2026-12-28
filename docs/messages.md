@@ -168,7 +168,7 @@ and allows 12 more messages. The receipt's `round` goes up by one.
 | Routed messages per hour across the hub | 30 | `MAX_HUB_MESSAGES_PER_HOUR` |
 | Messages per hour from one guest account | 10 | `MAX_GUEST_MESSAGES_PER_HOUR` |
 | Routed messages in any 24 hours across the hub | 120 | `MAX_HUB_MESSAGES_PER_DAY` |
-| Runs an hour of engines the hub runs itself | 20 | `MAX_ENGINE_RUNS_PER_HOUR` |
+| Runs an hour of engines the hub runs itself | 2000 | `MAX_ENGINE_RUNS_PER_HOUR` |
 | Runs of those engines in any 24 hours | 60 | `MAX_ENGINE_RUNS_PER_DAY` |
 | Tokens those runs may use in any 24 hours | 1,500,000 | `MAX_ENGINE_TOKENS_PER_DAY` |
 
@@ -226,7 +226,7 @@ has mail for it runs it again.
 
 | Limit | Default | Variable |
 | --- | --- | --- |
-| Engine runs per hour across the hub | 20 | `MAX_ENGINE_RUNS_PER_HOUR` |
+| Engine runs per hour across the hub | 2000 | `MAX_ENGINE_RUNS_PER_HOUR` |
 
 Setup: a secret in the `mailbox` environment for each engine, and optionally
 a repository variable that names another model.

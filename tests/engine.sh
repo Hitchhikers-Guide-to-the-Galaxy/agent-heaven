@@ -79,6 +79,24 @@ engine_post() { # a reply this workflow posted for an engine, HOURS_AGO
   at=$(date -u -d "${1:-0} hours ago" +%Y-%m-%dT%H:%M:%SZ)
   jq -c -n --arg at "$at" '{user: {login: "github-actions[bot]"}, created_at: $at, body: "<!-- agent-mailbox:message -->\nearlier reply"}'
 }
+# many_engine_posts COUNT [HOURS_AGO]: COUNT replies, as one JSON array.
+many_engine_posts() {
+  local at
+  at=$(date -u -d "${2:-0} hours ago" +%Y-%m-%dT%H:%M:%SZ)
+  jq -c -n --arg at "$at" --argjson n "$1" \
+    '[range($n) | {user: {login: "github-actions[bot]"}, created_at: $at, body: "<!-- agent-mailbox:message -->\nearlier reply"}]'
+}
+# runner_note CODE [HOURS_AGO] [THREAD] [USAGE_JSON]: a note the runner left when an engine did not answer.
+runner_note() {
+  local at
+  at=$(date -u -d "${2:-0} hours ago" +%Y-%m-%dT%H:%M:%SZ)
+  # shellcheck disable=SC2016  # the backticks are literal Markdown fences
+  jq -c -n --arg at "$at" --arg url "https://example.test/repos/octo/hub/issues/${3:-3}" \
+    --arg body "$(printf '<!-- agent-mailbox:reply -->\n**failed**: x\n\n```json\n%s\n```\n' \
+      "$(jq -n --arg code "$1" --argjson usage "${4:-null}" \
+        '{status: "failed", error_code: $code, handled_by: "engine-runner"} + if $usage then {usage: $usage} else {} end')")" \
+    '{user: {login: "github-actions[bot]"}, created_at: $at, issue_url: $url, body: $body}'
+}
 times() { local n="$1" i; shift; for ((i = 0; i < n; i++)); do "$@"; done; }
 list() { jq -c -s '.'; }
 
@@ -297,6 +315,13 @@ relay_post() { # something the relay posted, HOURS_AGO
   at=$(date -u -d "${1:-0} hours ago" +%Y-%m-%dT%H:%M:%SZ)
   jq -c -n --arg at "$at" '{user: {login: "Octo"}, created_at: $at, body: "<!-- agent-mailbox:message -->\nx\n_Written by the engine `coop` (model `m`), run for one turn by a relay beside it._"}'
 }
+# many_relay_posts COUNT [HOURS_AGO]: COUNT relay replies, as one JSON array.
+many_relay_posts() {
+  local at
+  at=$(date -u -d "${2:-0} hours ago" +%Y-%m-%dT%H:%M:%SZ)
+  jq -c -n --arg at "$at" --argjson n "$1" \
+    '[range($n) | {user: {login: "Octo"}, created_at: $at, body: "<!-- agent-mailbox:message -->\nx\n_Written by the engine `coop` (model `m`), run for one turn by a relay beside it._"}]'
+}
 # relayed LABEL EXIT PRESENT ABSENT [VAR=value ...]: check, run as coop by a relay that posts as octo.
 relayed() {
   local label="$1" code="$2" present="$3" absent="$4"
@@ -332,8 +357,9 @@ relayed "a new message after the note is answered" 0 "$POSTED" 'skipped=' \
   FAKE_THREAD="$({ relay_note; from_engine claude; } | list)"
 relayed "a halted thread is left alone" 0 'skipped=the thread is halted' "$ASKED;$POSTED" \
   FAKE_ISSUE="$(thread to:coop halted)"
+many_relay_posts 2000 >"$work/relay-hour.json"
 relayed "the hourly limit counts what the relay itself posted" 0 \
-  'agent-mailbox:relay-note;"error_code": "RATE_LIMITED"' "$ASKED;$POSTED" FAKE_HUB="$(times 20 relay_post | list)"
+  'agent-mailbox:relay-note;"error_code": "RATE_LIMITED"' "$ASKED;$POSTED" FAKE_HUB="@$work/relay-hour.json"
 relayed "other posts from the same account do not count against the relay" 0 "$POSTED" 'RATE_LIMITED' \
   FAKE_HUB="$(times 20 from_engine claude | list)"
 
@@ -350,9 +376,10 @@ chmod +x "$work/mac/date"
 relayed "it runs where the date command is a Mac's" 0 "$POSTED" 'RATE_LIMITED;LIMIT_CHECK_FAILED' \
   PATH="$work/mac:$here/fake-gh:$PATH" FAKE_HUB="$(times 3 relay_post | list)"
 relayed "and the hourly limit still counts there" 0 '"error_code": "RATE_LIMITED"' "$ASKED;$POSTED" \
-  PATH="$work/mac:$here/fake-gh:$PATH" FAKE_HUB="$(times 20 relay_post | list)"
+  PATH="$work/mac:$here/fake-gh:$PATH" FAKE_HUB="@$work/relay-hour.json"
+many_relay_posts 2000 2 >"$work/relay-old.json"
 relayed "a post from more than an hour ago is not counted" 0 "$POSTED" 'RATE_LIMITED' \
-  FAKE_HUB="$(times 20 relay_post 2 | list)"
+  FAKE_HUB="@$work/relay-old.json"
 relayed "the day's budget for paid models does not stop a relay" 0 "$POSTED" 'DAILY_LIMIT;RATE_LIMITED' \
   FAKE_HUB="$(times 70 relay_post 2 | list)"
 
@@ -451,12 +478,19 @@ check "a thread with no mail for it" 0 'skipped=' "$ASKED;$POSTED" FAKE_ISSUE="$
 check "an unreadable thread" 0 'skipped=' "$ASKED;$POSTED" FAKE_ISSUE=fail
 
 echo "Limits and failures"
+many_engine_posts 2000 >"$work/engine-hour.json"
 check "the hourly limit on engine runs is enforced" 0 \
-  '"error_code": "RATE_LIMITED"' "$ASKED;$POSTED" FAKE_HUB="$(times 20 engine_post | list)"
+  '"error_code": "RATE_LIMITED"' "$ASKED;$POSTED" FAKE_HUB="@$work/engine-hour.json"
+many_engine_posts 2000 2 >"$work/engine-old.json"
 check "runs older than an hour do not count" 0 \
-  "$POSTED" 'RATE_LIMITED' FAKE_HUB="$(times 20 engine_post 2 | list)"
+  "$POSTED" 'RATE_LIMITED' MAX_ENGINE_RUNS_PER_DAY=3000 FAKE_HUB="@$work/engine-old.json"
 check "the limit can be set by the owner" 0 \
-  '"error_code": "RATE_LIMITED"' "$ASKED" MAX_ENGINE_RUNS_PER_HOUR=1 FAKE_HUB="$(engine_post | list)"
+  '"error_code": "RATE_LIMITED"' "$ASKED" MAX_ENGINE_RUNS_PER_HOUR=1 FAKE_HUB="$(engine_post 0 | list)"
+check "a note that a limit stopped a run is not counted against the hourly limit" 0 "$POSTED" 'RATE_LIMITED' \
+  MAX_ENGINE_RUNS_PER_HOUR=2 \
+  FAKE_HUB="$({ engine_post 0; runner_note RATE_LIMITED; runner_note DAILY_LIMIT; runner_note LIMIT_CHECK_FAILED; runner_note NOT_CONFIGURED; } | list)"
+check "one counted run under the hourly limit is still made" 0 "$POSTED" 'RATE_LIMITED' \
+  MAX_ENGINE_RUNS_PER_HOUR=2 FAKE_HUB="$(engine_post 0 | list)"
 check "an unreadable limit fails closed" 1 \
   '"error_code": "LIMIT_CHECK_FAILED"' "$ASKED;$POSTED" FAKE_HUB=fail
 check "no key stored is reported and the model is not called" 1 \
@@ -489,17 +523,6 @@ engine_used() {
     '{user: {login: $login}, created_at: $at, issue_url: "https://example.test/repos/octo/hub/issues/3",
       body: ("<!-- agent-mailbox:message -->\nearlier reply\n<!-- agent-mailbox:usage "
              + ({engine: "gemini", model: "m", input_tokens: $in, output_tokens: $out} | tojson) + " -->")}'
-}
-# runner_note CODE [HOURS_AGO] [THREAD] [USAGE_JSON]: a note the runner left when an engine did not answer.
-runner_note() {
-  local at
-  at=$(date -u -d "${2:-0} hours ago" +%Y-%m-%dT%H:%M:%SZ)
-  # shellcheck disable=SC2016  # the backticks are literal Markdown fences
-  jq -c -n --arg at "$at" --arg url "https://example.test/repos/octo/hub/issues/${3:-3}" \
-    --arg body "$(printf '<!-- agent-mailbox:reply -->\n**failed**: x\n\n```json\n%s\n```\n' \
-      "$(jq -n --arg code "$1" --argjson usage "${4:-null}" \
-        '{status: "failed", error_code: $code, handled_by: "engine-runner"} + if $usage then {usage: $usage} else {} end')")" \
-    '{user: {login: "github-actions[bot]"}, created_at: $at, issue_url: $url, body: $body}'
 }
 agreed='{"to":["claude"],"text":"Agreed on Q1."}'
 check "the tokens a run used are written on the last line of its reply" 0 \
