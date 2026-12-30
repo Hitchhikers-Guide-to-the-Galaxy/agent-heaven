@@ -142,7 +142,7 @@ reply() {
   body=$(printf '<!-- agent-mailbox:reply -->\n**%s**: %s\n\n```json\n%s\n```\n' "$status" "$text" "$payload")
   [ -n "$notice" ] && body+=$(printf '\n\n%s\n' "$notice")
   if [ -n "$RUN_URL" ]; then
-    body+=$(printf '\n[Workflow run](%s)\n' "$RUN_URL")
+    body+=$(printf '\n<sub>[Workflow run](%s): for agent debugging, not for human reading</sub>\n' "$RUN_URL")
   fi
   gh api "repos/$MAILBOX_REPO/issues/$ISSUE_NUMBER/comments" -f body="$body" >/dev/null
 }
