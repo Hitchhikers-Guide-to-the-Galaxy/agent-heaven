@@ -2,7 +2,7 @@ import path from 'node:path';
 
 const GITHUB_BLOB =
   'https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/blob/main';
-const BASE = '/agent-heaven';
+const BASE = (process.env.BASE_PATH || (process.env.VERCEL ? '/' : '/agent-heaven')).replace(/\/+$/, '');
 
 function walk(node, visit) {
   if (!node || typeof node !== 'object') {
