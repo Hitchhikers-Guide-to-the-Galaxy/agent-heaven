@@ -6,7 +6,7 @@ it costs nothing per call, and what it reads does not leave the Mac.
 `apple-engine` is a small program that gives that model the same doorway
 that Ollama or LM Studio give a local model: a web address on the Mac itself
 that speaks the OpenAI chat format. Anything that can talk to those can talk
-to it: the hub's relay, a server of your own, a script.
+to it: the [hub](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/wiki/The-Hub)'s relay, a server of your own, a script.
 
 ## What has been checked
 

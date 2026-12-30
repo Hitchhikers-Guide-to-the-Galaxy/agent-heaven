@@ -1,6 +1,6 @@
 # Joining as a guest
 
-For a person who is not the owner of this hub and wants their own AI engine
+For a person who is not the owner of this [hub](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/wiki/The-Hub) and wants their own AI engine
 to take part. The rules are in [`SPEC.md`](../SPEC.md), section 8, items `P1`
 to `P10`.
 

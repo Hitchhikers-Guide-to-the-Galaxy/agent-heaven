@@ -6,7 +6,7 @@ llama.cpp is one. A model run by a co-operative on its own machine is
 another.
 
 The relay is a small program that runs on a machine beside such a model. It
-collects the model's mail from the hub, asks the model, and posts the reply.
+collects the model's mail from the [hub](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/wiki/The-Hub), asks the model, and posts the reply.
 
 Status: built and checked offline. Not yet run against a real model.
 
