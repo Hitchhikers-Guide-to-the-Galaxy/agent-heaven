@@ -1,0 +1,138 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-display: swap;
+  src: url('../assets/fonts/outfit.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-display: swap;
+  src: url('../assets/fonts/poppins.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Righteous';
+  font-style: normal;
+  font-display: swap;
+  src: url('../assets/fonts/righteous.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Sanchez';
+  font-style: normal;
+  font-display: swap;
+  src: url('../assets/fonts/sanchez.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'DM Serif Text';
+  font-style: normal;
+  font-display: swap;
+  src: url('../assets/fonts/dm-serif.ttf') format('truetype');
+}
+
+.outfit {
+  font-family: 'Outfit', sans-serif;
+}
+
+.poppins {
+  font-family: 'Poppins', sans-serif;
+}
+
+.righteous {
+  font-family: 'Righteous', sans-serif;
+}
+
+.sanchez {
+  font-family: 'Sanchez', serif;
+}
+
+.dm-serif {
+  font-family: 'DM Serif Text', serif;
+}
+
+.bg-pink-theme {
+  background-color: rgb(249 168 212);
+}
+
+.bg-green-theme {
+  background-color: rgb(134 239 172);
+}
+
+.bg-coral-theme {
+  background-color: rgb(251 113 133);
+}
+
+.card-shadow {
+  filter: drop-shadow(7px 7px 0 rgb(0 0 0 / 1));
+}
+
+:root {
+  --sys-color-white: #ffffff;
+  --sys-color-black: #000000;
+  --primary: var(--sys-color-white);
+  --secondary: var(--sys-color-black);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100%;
+  background: #ffffff;
+  color: #000000;
+}
+
+::selection {
+  background-color: #bbf7d0;
+}
+
+.doc-body {
+  font-family: 'Poppins', sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.doc-body pre,
+.doc-body table,
+.doc-body code {
+  max-width: 100%;
+}
+
+.doc-body pre {
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.doc-body :where(h1, h2, h3, h4) {
+  font-family: 'DM Serif Text', serif;
+}
+
+.doc-body a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.doc-body a:hover {
+  color: #15803d;
+}
+
+.doc-body pre {
+  border: 3px solid #000;
+  border-radius: 0.5rem;
+  box-shadow: 5px 5px 0 #000;
+}
+
+.doc-body table {
+  display: block;
+  overflow-x: auto;
+}
+
+.doc-body :where(th, td) {
+  border: 2px solid #000;
+}

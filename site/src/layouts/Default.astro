@@ -1,0 +1,23 @@
+---
+import BaseFooter from '../components/BaseFooter.astro';
+import BaseHead from '../components/BaseHead.astro';
+import BaseNavigation from '../components/BaseNavigation.astro';
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description: string;
+  pageTitle?: string;
+}
+
+const { title, description, pageTitle } = Astro.props;
+---
+
+<html lang="en" class="h-full">
+  <BaseHead title={title} description={description} />
+  <body class="bg-white text-black">
+    <BaseNavigation pageTitle={pageTitle} />
+    <slot />
+    <BaseFooter />
+  </body>
+</html>

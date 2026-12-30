@@ -1,0 +1,68 @@
+---
+import { Button, Card } from '@eliancodes/brutal-ui';
+import { DOC_GROUPS, docHref, docSlug, docTitle, getDocs } from '../lib/docs';
+import { href } from '../lib/paths';
+import Default from './Default.astro';
+
+interface Props {
+  title: string;
+  description: string;
+  slug: string;
+}
+
+const { title, description, slug } = Astro.props;
+const docs = await getDocs();
+const bySlug = new Map(docs.map((entry) => [docSlug(entry), entry]));
+---
+
+<Default title={title} description={description} pageTitle={title}>
+  <main class="bg-pink-theme p-6">
+    <div class="grid gap-8 lg:grid-cols-12">
+      <aside class="lg:col-span-3">
+        <Card color="#86efac">
+          <h2 class="dm-serif text-2xl mb-4">Docs</h2>
+          <nav class="poppins text-sm flex flex-col gap-4">
+            {
+              DOC_GROUPS.map((group) => (
+                <div>
+                  <p class="outfit text-base mb-2">{group.title}</p>
+                  <ul class="flex flex-col gap-1">
+                    {group.slugs.map((item) => {
+                      const entry = bySlug.get(item);
+                      if (!entry) return null;
+                      const current = item === slug;
+                      return (
+                        <li>
+                          <a
+                            href={href(docHref(entry))}
+                            class:list={[
+                              'underline-offset-2 hover:underline',
+                              current && 'font-bold',
+                            ]}
+                            aria-current={current ? 'page' : undefined}
+                          >
+                            {docTitle(entry)}
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))
+            }
+          </nav>
+          <div class="mt-6">
+            <Button href={href('/docs')} color="#a3e635">All docs →</Button>
+          </div>
+        </Card>
+      </aside>
+      <article class="lg:col-span-9 min-w-0">
+        <Card color="#ffffff">
+          <div class="doc-body prose prose-slate max-w-none min-w-0">
+            <slot />
+          </div>
+        </Card>
+      </article>
+    </div>
+  </main>
+</Default>

@@ -1,0 +1,24 @@
+---
+import { Button, Card } from '@eliancodes/brutal-ui';
+import Layout from '../layouts/Default.astro';
+import { href } from '../lib/paths';
+---
+
+<Layout
+  title="Page not found"
+  description="This page is not in the Guide."
+  pageTitle="Agent Heaven | 404"
+>
+  <main class="bg-pink-theme p-6">
+    <Card color="#fb7185">
+      <p class="text-7xl md:text-9xl font-bold dm-serif">404</p>
+      <h2 class="text-3xl md:text-5xl outfit mt-4">Don't Panic</h2>
+      <p class="text-xl sanchez mt-4">
+        This page is not in the Guide. The towel is still here.
+      </p>
+      <div class="mt-6">
+        <Button href={href('/')} color="#a3e635">← Go Home</Button>
+      </div>
+    </Card>
+  </main>
+</Layout>

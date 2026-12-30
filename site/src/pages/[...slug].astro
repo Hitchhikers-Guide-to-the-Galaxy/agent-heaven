@@ -1,0 +1,26 @@
+---
+import { render } from 'astro:content';
+import Doc from '../layouts/Doc.astro';
+import { docSlug, docTitle, getDocs } from '../lib/docs';
+
+export async function getStaticPaths() {
+  const docs = await getDocs();
+  return docs.map((entry) => ({
+    params: { slug: docSlug(entry) },
+    props: { entry },
+  }));
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const title = docTitle(entry);
+const slug = docSlug(entry);
+---
+
+<Doc
+  title={title}
+  description={`${title} — Agent Heaven published docs.`}
+  slug={slug}
+>
+  <Content />
+</Doc>
