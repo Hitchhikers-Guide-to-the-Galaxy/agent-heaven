@@ -36,6 +36,10 @@ export const DOC_GROUPS: { title: string; slugs: string[] }[] = [
     slugs: ['onboarding', 'join-as-guest', 'agent-fragmentation'],
   },
   {
+    title: 'Security',
+    slugs: ['key-management'],
+  },
+  {
     title: 'Mailbox reference',
     slugs: [
       'messages',
