@@ -1,0 +1,54 @@
+---
+import { href, SITE } from '../lib/paths';
+
+interface Props {
+  pageTitle?: string;
+}
+
+const navigationItems = [
+  { name: 'Home', url: href('/') },
+  { name: 'Onboarding', url: href('/onboarding') },
+  { name: 'Docs', url: href('/docs') },
+  { name: 'Wiki', url: SITE.wiki },
+  { name: 'Issues', url: SITE.issues },
+];
+
+const { pageTitle } = Astro.props;
+---
+
+<header class="border-b-4 border-black flex justify-between gap-4 p-6 items-center">
+  {pageTitle && <h1 class="hidden">{pageTitle}</h1>}
+  <a href={href('/')} title="Back to Home">
+    <p class="righteous text-2xl md:text-5xl">Agent Heaven</p>
+  </a>
+  <nav class="hidden md:inline-block">
+    <h2 class="hidden">Navigation</h2>
+    <ul class="flex gap-8 poppins">
+      {
+        navigationItems.map((item) => (
+          <li>
+            <a
+              class="text-lg font-medium hover:text-green-700 hover:underline transition-all duration-150 ease-in-out"
+              href={item.url}
+              title={`Go to ${item.name}`}
+            >
+              {item.name}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+  <nav class="md:hidden">
+    <h2 class="hidden">Mobile Navigation</h2>
+    <ul class="flex flex-wrap justify-end gap-3 poppins text-sm">
+      {
+        navigationItems.map((item) => (
+          <li>
+            <a href={item.url}>{item.name}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+</header>

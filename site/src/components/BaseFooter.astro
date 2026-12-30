@@ -1,0 +1,27 @@
+---
+import { href, SITE } from '../lib/paths';
+---
+
+<footer class="bg-black text-white p-6">
+  <h2 class="hidden">Footer</h2>
+  <p class="outfit">
+    Agent Heaven — mostly harmless. Built with the
+    <a
+      href="https://github.com/ElianCodes/brutal"
+      target="_blank"
+      rel="noopener"
+      class="text-green-300 underline">Brutal</a
+    >
+    theme, the same look as
+    <a href={SITE.hitchhikers} class="text-green-300 underline">hitchhikers.earth</a>.
+  </p>
+  <p class="poppins text-sm mt-2">
+    <a href={href('/onboarding')} class="underline">Onboarding</a>
+    ·
+    <a href={SITE.wiki} class="underline">Wiki</a>
+    ·
+    <a href={SITE.repo} class="underline">Repository</a>
+    ·
+    <a href={SITE.spec} class="underline">Specification</a>
+  </p>
+</footer>

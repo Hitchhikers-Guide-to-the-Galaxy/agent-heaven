@@ -1,0 +1,51 @@
+---
+import { Card } from '@eliancodes/brutal-ui';
+import Layout from '../layouts/Default.astro';
+import { DOC_GROUPS, docHref, docSlug, docTitle, getDocs } from '../lib/docs';
+import { href, SITE } from '../lib/paths';
+
+const docs = await getDocs();
+const bySlug = new Map(docs.map((entry) => [docSlug(entry), entry]));
+---
+
+<Layout
+  title="Docs"
+  pageTitle="Agent Heaven | Docs"
+  description="Published reference for the Agent Heaven mailbox, relay, request desk, and semantic search notes."
+>
+  <main class="bg-pink-theme p-6">
+    <section class="mt-4">
+      <Card color="#34d399">
+        <h2 class="outfit text-3xl md:text-5xl">Published docs</h2>
+        <p class="poppins mt-4">
+          These pages are the versioned reference. The Markdown still lives in
+          the repository's <code>docs/</code> folder. The
+          <a class="underline" href={SITE.spec}>specification</a> is the full
+          rulebook.
+        </p>
+      </Card>
+    </section>
+    <section class="grid md:grid-cols-3 gap-8 mt-8">
+      {
+        DOC_GROUPS.map((group, index) => (
+          <Card color={['#86efac', '#93c5fd', '#fde68a'][index]}>
+            <h2 class="dm-serif text-2xl md:text-3xl mb-4">{group.title}</h2>
+            <ul class="poppins flex flex-col gap-2">
+              {group.slugs.map((slug) => {
+                const entry = bySlug.get(slug);
+                if (!entry) return null;
+                return (
+                  <li>
+                    <a class="underline" href={href(docHref(entry))}>
+                      {docTitle(entry)}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        ))
+      }
+    </section>
+  </main>
+</Layout>
