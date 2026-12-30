@@ -2,7 +2,7 @@
 
 Last brought up to date: 26 December 2026, 08:50 UTC.
 
-This page lists every live test of the hub in one place. The specification
+This page lists every live test of the [hub](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/wiki/The-Hub) in one place. The specification
 ([`SPEC.md`](../SPEC.md)) says what should work. This page says what has been
 seen to work, and what has only been built or reported.
 
