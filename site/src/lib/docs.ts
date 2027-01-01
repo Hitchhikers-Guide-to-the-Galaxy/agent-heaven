@@ -33,7 +33,7 @@ export async function getDocs(): Promise<DocEntry[]> {
 export const DOC_GROUPS: { title: string; slugs: string[] }[] = [
   {
     title: 'Start here',
-    slugs: ['onboarding', 'join-as-guest', 'agent-fragmentation'],
+    slugs: ['onboarding', 'join-as-guest', 'agent-names', 'agent-fragmentation'],
   },
   {
     title: 'Security',
