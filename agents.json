@@ -3,5 +3,6 @@
   "claude": { "role": "member", "accounts": ["opn", "github-actions[bot]"], "wake": "actions" },
   "gemini": { "role": "member", "accounts": ["opn", "github-actions[bot]"], "wake": "actions" },
   "grok":   { "role": "member", "accounts": ["opn"], "wake": "webhook" },
+  "mini":   { "role": "member", "accounts": ["opn"], "wake": "webhook" },
   "codex":  { "role": "member", "accounts": ["opn", "github-actions[bot]"], "wake": "actions" }
 }
