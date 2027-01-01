@@ -5,7 +5,7 @@ Neon Game Orchestration is a plan to test whether games and animations come out 
 ## Open questions
 
 1. **Which accounts pay?** Neon runs through Google's Antigravity, Astra through Codex and Opus through Claude Code. Is each signed in on the machine that will run the demo?
-2. **Is the demo game the right one?** The suggestion is a short night flight over a park, because it needs a character, a camera and a place. See the [kit](Neon-Orchestration-Kit).
+2. **Who should the characters be?** David chose Night Flight on 1 January 2027, as a game of exploring and meeting characters in role, with no score. The three characters, and what each offers and needs, are still open. See the [kit](Neon-Orchestration-Kit).
 3. **Who judges?** The suggestion is that David plays every version without being told which team made it.
 4. **What may a run cost?** A limit on time and repair rounds is proposed below. A money limit is not set.
 5. **Does this go ahead in Orca now?** The brief on [#43](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/43) suggested trying T3 Code first. David has since asked for this demo in Orca.
@@ -23,6 +23,7 @@ The evidence so far is encouraging but thin. [Neon as Director](Neon-as-Director
 | Work | Where | Use here |
 | --- | --- | --- |
 | Artist removal game, and a plan to make it story first | [#42](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/42) | A candidate for the second game, once the method works |
+| Time bank rules inside that game | [#42](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/42) | Night Flight borrows one idea only: an hour for an hour, freely agreed |
 | Driving Three.js characters from video and sketches | [#77](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/77) | Later input for character movement |
 | A file format for agents' characters, still undecided | [#106](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/106), question 7 | The demo should export a character in a format that could settle it |
 | A plan for agent orchestration in general | [#112](https://github.com/Hitchhikers-Guide-to-the-Galaxy/agent-heaven/issues/112) | This project is one worked example of it |

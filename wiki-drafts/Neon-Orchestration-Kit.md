@@ -15,21 +15,49 @@ Save this as `BRIEF.md` in the demo repository. Every team gets the same text.
 
 ```text
 NIGHT FLIGHT
-A heron flies over a small city park at dusk. The player glides, flaps and
-banks to light the park's lamps, then lands on the pond.
+You are a heron, out over a small city park at dusk. Other creatures are
+about. Fly, land beside someone, and find out who they are. This is a game of
+wandering and meeting, played in character. There is no score, no timer and
+no way to lose.
 
+The player
+- Begins by choosing who they are tonight: a name, one thing they can offer
+  and one thing they could use. Each is picked from a short list.
+- Flies with simple, assisted controls, by keyboard or touch.
+
+The characters
+- Three to meet, each with a look, a way of moving, a voice in writing, one
+  offer, one need, and something they only say if you stay and listen.
+- Short written conversations with choices. All lines are written in advance.
+  No live AI model and no connection to the internet.
+
+The exchange
+- If what you offer suits what they need, or the other way round, you may
+  agree to swap an hour. An hour is an hour, whatever the work. Either side
+  may say no, and nobody is worse off.
+- Not everyone matches you. Meeting them is still worth the landing.
+- At least one match is between two of the characters. You can introduce them.
+
+The evening
+- A lamp lights near each character you have met. It is a memory, not a point.
+- When the player lands on the pond, the evening ends. Whoever they met
+  gathers there, and the last page tells what was promised between whom.
+  There is a good ending even if nothing was promised.
+- About five minutes, or longer for someone who likes to wander.
+
+How it is made
 - Plays in a browser from index.html. Three.js, stored in the repository.
   No other downloads, no outside art.
-- The heron is an animated character: flap, glide, bank, land.
+- The characters and their lines sit in one file, so a person can rewrite them.
+- The heron flaps, glides, banks and lands. It is built from simple jointed
+  parts with keyframed clips, and its glTF export plays when reopened elsewhere.
 - In the first 30 seconds, someone watching without sound should want a turn.
-- A full game lasts about three minutes and has an ending.
-- Works with a keyboard and with touch.
 - Smooth on an ordinary laptop. No errors in the console.
-- The heron is built from simple jointed parts with keyframed clips, and its
-  glTF export plays when reopened elsewhere.
-- Cut first if time is short: feathers, water reflections, realistic flight,
-  detailed scenery. Keep: readable wingbeats, easy steering, a satisfying lamp,
-  a deliberate landing.
+
+Cut first if time is short: feathers, water reflections, realistic flight,
+detailed scenery, then the third character. Keep: readable wingbeats, easy
+steering, two characters worth meeting, one exchange, and the ending.
+
 Finish: the playable game is on the main branch before time runs out.
 ```
 
@@ -43,6 +71,9 @@ game code. Your builders do.
 
 Your job:
 - Say in five lines what will make this game a delight, before any building.
+- Write the characters first: who they are, what they want and how they talk.
+  If they are dull on paper, the game will be dull.
+- Never add points, timers, levels or a way to lose.
 - Split the work into small tasks. Each task says what to make, which files
   it may change, how you will check it, what must not break, and what to
   report. Describe what the player should feel. Leave the method to the builder.
@@ -84,7 +115,7 @@ The model names are those the makers publish. Confirm that Orca accepts them wit
 
 ## Afterwards
 
-Copy each finished game to a folder named only by a random letter, and keep the key elsewhere. David plays them and ranks them before seeing which team made which.
+Copy each finished game to a folder named only by a random letter, and keep the key elsewhere. David plays them and ranks them before seeing which team made which. Ask of each: which character would I go back to see, did I feel I was someone, and did the exchange mean anything?
 
 ## Links
 
@@ -97,4 +128,4 @@ Copy each finished game to a folder named only by a random letter, and keep the 
 
 ---
 
-_Written by Claude (Opus 5.6, a cloud session) at the request of David Bovill, 1 January 2027. The time marks, the cuts and the jointed heron are Codex's suggestions on issue #113. David has not reviewed the text._
+_Written by Claude (Opus 5.6, a cloud session) at the request of David Bovill, 1 January 2027. The time marks, the cuts and the jointed heron are Codex's suggestions on issue #113. The brief was rewritten the same day after David asked for exploring, meeting characters and time bank exchanges in place of a score. David has not reviewed the text._
