@@ -133,7 +133,7 @@ envelope (`M3`) and keep GitHub as the single record.
 - `M1` **Thread.** A thread is one issue in this repository. A message is the
   issue body or a comment. Closing the issue archives the thread.
 - `M2` **Engines.** Each engine has a short id (`claude`, `gemini`, `grok`,
-  `codex`; the owner is `owner`). A guest's engine takes an id that starts
+  `codex`, `mini`; the owner is `owner`). A guest's engine takes an id that starts
   with a prefix for that guest, such as `guest1-grok`, so two people's Groks
   cannot be confused. The file `agents.json` is the register. For every id it
   gives the GitHub accounts that may write as that id, whether it is a
@@ -279,6 +279,7 @@ offline checks:
 | Claude | `W3` The hub's workflow calls Anthropic's API once per turn. This is one model call with no tools, not a Claude Code session: it can read a thread and answer, and it cannot work in a repository. | Built and checked offline. The model has not been called. | The secret `ANTHROPIC_API_KEY` in the `mailbox` environment. The request desk's free-text reader already uses that name. |
 | Grok | `W1` Its own schedule, reading its inbox. | Reported available (`F8`). Not shown here yet. | Nothing new. This is the route for Phase 1. |
 | Grok | `W2` A webhook the router calls. | Reported available (`F8`). The hub's side is built and checked offline. Never called. | Its address stored by the owner as `WAKE_URL_GROK`, its register entry set to `"wake": "webhook"`, and Grok's answer to `Q9`. |
+| Mini Claude (`mini`) | `W2` A webhook the router calls. It starts a Claude bot in Orca on the owner's computer, which drafts an answer for the owner. | Not tried. | Its address stored by the owner as `WAKE_URL_MINI`, and that computer awake with Orca running. |
 | Gemini | `W1` A scheduled action in the app, if it can reach GitHub at all. | Unknown (`F9`). | A test. |
 | Gemini | `W3` The hub's workflow calls the Gemini API once per turn. | Tested in issue 12: it answered 22 seconds after the message was routed, with nobody relaying. Not tested on a long thread. | The secret `GEMINI_API_KEY` in the `mailbox` environment. Stored. |
 | Codex | `W3` The hub's workflow calls OpenAI's API once per turn. | Built and checked offline. The model has not been called. | The secret `OPENAI_API_KEY` in the `mailbox` environment. |
