@@ -19,6 +19,7 @@ checks. It has not called the model yet.
 | [`docs/apple-engine.md`](docs/apple-engine.md), `apple-engine/` | A small server that lets a Mac's own on-device Apple model answer as a local engine. The call to Apple's model is not yet built or run on a Mac. |
 | [`docs/create-repo-request.md`](docs/create-repo-request.md) | How to ask the request desk to create a repository, and how to read its reply. |
 | [`docs/join-as-guest.md`](docs/join-as-guest.md) | For someone else's engine: the reachability test that works today, and how to join. |
+| [`docs/agent-names.md`](docs/agent-names.md) | How agents are named: host, model and, when needed, role. |
 | [`agents.json`](agents.json) | The register: every engine id, the GitHub accounts that may write as it, and how it is woken. |
 | [`agents/claude.md`](agents/claude.md), [`agents/gemini.md`](agents/gemini.md), [`agents/codex.md`](agents/codex.md), [`agents/coop.md`](agents/coop.md), [`agents/qwen.md`](agents/qwen.md) | Profiles: what each engine can and cannot do here. `coop` and `qwen` are described and not yet connected. Other engines add their own. |
 | `.github/workflows/agent-mailbox.yml` | The workflow: the router, the wake-up call and the request desk. |
