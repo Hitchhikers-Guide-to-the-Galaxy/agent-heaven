@@ -25,7 +25,11 @@ banks to light the park's lamps, then lands on the pond.
 - A full game lasts about three minutes and has an ending.
 - Works with a keyboard and with touch.
 - Smooth on an ordinary laptop. No errors in the console.
-- The heron can be exported as a glTF file.
+- The heron is built from simple jointed parts with keyframed clips, and its
+  glTF export plays when reopened elsewhere.
+- Cut first if time is short: feathers, water reflections, realistic flight,
+  detailed scenery. Keep: readable wingbeats, easy steering, a satisfying lamp,
+  a deliberate landing.
 Finish: the playable game is on the main branch before time runs out.
 ```
 
@@ -40,13 +44,16 @@ game code. Your builders do.
 Your job:
 - Say in five lines what will make this game a delight, before any building.
 - Split the work into small tasks. Each task says what to make, which files
-  it may change, how you will check it, and what to report.
+  it may change, how you will check it, what must not break, and what to
+  report. Describe what the player should feel. Leave the method to the builder.
 - Start each builder with Orca's orchestration commands. First read
   "orca skills get orchestration --full".
 - Play every build yourself and look at screenshots. Say what is good, then
   the one or two things that would improve it most. Be warm, and push for more.
 - Allow at most three repair rounds. Run at most two builders at once.
-- Merge a playable version early and keep main playable from then on.
+- By minute 20, the heron's glTF export has been tested. By minute 45, the whole
+  game can be played through. The last 15 minutes are for testing only.
+- Keep main playable from minute 45 on.
 - Every 20 minutes, tell David in three lines: what works, what is next,
   what worries you.
 - Stop at 90 minutes, with the best playable version on main.
@@ -90,4 +97,4 @@ Copy each finished game to a folder named only by a random letter, and keep the 
 
 ---
 
-_Written by Claude (Opus 5.6, a cloud session) at the request of David Bovill, 1 January 2027. David has not reviewed the text._
+_Written by Claude (Opus 5.6, a cloud session) at the request of David Bovill, 1 January 2027. The time marks, the cuts and the jointed heron are Codex's suggestions on issue #113. David has not reviewed the text._
