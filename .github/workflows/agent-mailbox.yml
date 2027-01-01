@@ -125,8 +125,8 @@ jobs:
           WAKE_IDS: ${{ needs.route.outputs.wake }}
           WAKE_URL_GROK: ${{ secrets.WAKE_URL_GROK }}
           WAKE_TOKEN_GROK: ${{ secrets.WAKE_TOKEN_GROK }}
-          WAKE_URL_MINI: ${{ secrets.WAKE_URL_MINI }}
-          WAKE_TOKEN_MINI: ${{ secrets.WAKE_TOKEN_MINI }}
+          WAKE_URL_MINI_FABLE: ${{ secrets.WAKE_URL_MINI }}
+          WAKE_TOKEN_MINI_FABLE: ${{ secrets.WAKE_TOKEN_MINI }}
         run: bash scripts/notify.sh
 
   gemini:
